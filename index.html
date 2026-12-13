@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CourtPilot — your court books itself</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <style>html { scroll-behavior: smooth; }</style>
+  <style>html { scroll-behavior: smooth; } section { scroll-margin-top: 4rem; }</style>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased">
 
@@ -102,15 +102,218 @@
     </div>
   </section>
 
-  <!-- ============ 2. DEMO (step 2) ============ -->
+  <!-- ============ 2. DEMO ============ -->
   <section id="demo" class="border-t border-slate-200 bg-white">
-    <div class="max-w-5xl mx-auto px-4 py-16 text-center text-slate-400">Demo: coming in step 2</div>
+    <div class="max-w-5xl mx-auto px-4 py-16">
+      <div class="text-center max-w-2xl mx-auto">
+        <h2 class="text-3xl font-bold">See what your players see</h2>
+        <p class="mt-3 text-slate-600">A clickable demo of the booking flow. Fake court, fake data, no real payment.</p>
+      </div>
+
+      <div class="mt-10 grid gap-8 md:grid-cols-5 items-start">
+        <!-- Phone mock -->
+        <div class="md:col-span-3 mx-auto w-full max-w-md rounded-[2rem] border-8 border-slate-800 bg-slate-50 shadow-xl overflow-hidden">
+          <div class="bg-emerald-600 text-white px-5 py-4">
+            <p class="text-xs opacity-80">Booking with</p>
+            <p class="font-bold text-lg">Sukhumvit Pickle Club <span class="text-xs font-normal opacity-80">(demo)</span></p>
+            <p class="text-xs opacity-80">Court 1 · ฿400 / hour · ฿100 deposit</p>
+          </div>
+
+          <!-- Step indicator -->
+          <div class="flex text-xs font-semibold border-b border-slate-200 bg-white" id="demo-steps">
+            <div data-step="1" class="flex-1 text-center py-2">1. Slot</div>
+            <div data-step="2" class="flex-1 text-center py-2">2. Deposit</div>
+            <div data-step="3" class="flex-1 text-center py-2">3. Done</div>
+          </div>
+
+          <div class="p-5 min-h-[26rem]">
+            <!-- Step 1: date + slot -->
+            <div id="demo-step-1">
+              <p class="text-sm font-semibold mb-2">Pick a date</p>
+              <div id="demo-dates" class="grid grid-cols-4 gap-2"></div>
+              <p class="text-sm font-semibold mt-5 mb-2">Pick a time</p>
+              <div id="demo-slots" class="grid grid-cols-4 gap-2"></div>
+              <p class="mt-3 flex gap-4 text-xs text-slate-500">
+                <span class="flex items-center gap-1"><span class="h-3 w-3 rounded bg-white border border-slate-300"></span>Free</span>
+                <span class="flex items-center gap-1"><span class="h-3 w-3 rounded bg-slate-200"></span>Taken</span>
+                <span class="flex items-center gap-1"><span class="h-3 w-3 rounded bg-emerald-600"></span>Your pick</span>
+              </p>
+              <button id="demo-pay-btn" disabled
+                class="mt-5 w-full rounded-lg bg-emerald-600 py-3 font-semibold text-white disabled:bg-slate-300 disabled:cursor-not-allowed hover:bg-emerald-700">
+                Pay ฿100 deposit
+              </button>
+            </div>
+
+            <!-- Step 2: placeholder QR -->
+            <div id="demo-step-2" class="hidden text-center">
+              <p class="text-sm text-slate-600">Scan with any Thai banking app</p>
+              <p class="font-semibold mt-1" id="demo-pay-summary"></p>
+              <div class="mx-auto mt-4 h-56 w-56 rounded-xl border-4 border-dashed border-red-400 bg-red-50 flex flex-col items-center justify-center p-4">
+                <span class="text-4xl">🚫</span>
+                <p class="mt-2 font-extrabold text-red-600 text-lg leading-tight">DEMO —<br>do not pay</p>
+                <p class="mt-2 text-xs text-red-500">A real PromptPay QR would appear here</p>
+              </div>
+              <p class="mt-4 text-2xl font-bold">฿100</p>
+              <button id="demo-paid-btn" class="mt-4 w-full rounded-lg bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700">
+                Simulate payment received
+              </button>
+              <button id="demo-back-btn" class="mt-2 w-full rounded-lg py-2 text-sm text-slate-500 hover:bg-slate-100">← Change slot</button>
+            </div>
+
+            <!-- Step 3: confirmation -->
+            <div id="demo-step-3" class="hidden">
+              <div class="text-center">
+                <div class="mx-auto h-14 w-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-3xl">✓</div>
+                <p class="mt-3 text-xl font-bold">You're booked!</p>
+                <p class="text-sm text-slate-600" id="demo-confirm-text"></p>
+                <p class="mt-1 text-xs text-slate-500">Deposit ฿100 paid · pay ฿300 at the court</p>
+              </div>
+              <div class="mt-5 rounded-lg border border-slate-200 bg-white p-4">
+                <p class="text-sm font-semibold">Credit balance</p>
+                <p class="text-2xl font-bold" id="demo-credit">฿0</p>
+                <p class="text-xs text-slate-500" id="demo-credit-note">Your deposit counts toward today's game.</p>
+              </div>
+              <button id="demo-restart-btn" class="mt-5 w-full rounded-lg border border-slate-300 py-2 text-sm font-semibold hover:bg-slate-100">Book another slot</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Owner's side -->
+        <div class="md:col-span-2 space-y-5">
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-5">
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Your Google Calendar</p>
+            <div id="demo-cal-empty" class="mt-3 text-sm text-slate-400">No booking yet. Complete the demo on the left.</div>
+            <div id="demo-cal-entry" class="hidden mt-3 rounded-md border-l-4 border-emerald-600 bg-white p-3 shadow-sm">
+              <p class="font-semibold text-sm" id="demo-cal-title"></p>
+              <p class="text-xs text-slate-600" id="demo-cal-time"></p>
+              <p class="mt-1 text-xs text-slate-500" id="demo-cal-note"></p>
+            </div>
+          </div>
+
+          <div id="demo-noshow-box" class="hidden rounded-xl border border-slate-200 bg-slate-50 p-5">
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Owner view</p>
+            <label class="mt-3 flex items-center justify-between gap-3 cursor-pointer">
+              <span class="text-sm font-semibold">Player didn't show</span>
+              <input type="checkbox" id="demo-noshow" class="peer sr-only">
+              <span class="relative h-6 w-11 flex-none rounded-full bg-slate-300 transition peer-checked:bg-amber-500
+                after:absolute after:top-0.5 after:left-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-5"></span>
+            </label>
+            <p class="mt-2 text-xs text-slate-500">Rained out or didn't turn up? The ฿100 deposit becomes credit for the player's next game. You keep the money and they come back.</p>
+          </div>
+
+          <ul class="text-sm text-slate-600 space-y-2">
+            <li>✓ No chat back-and-forth to agree on a time</li>
+            <li>✓ The deposit arrives before the slot is held</li>
+            <li>✓ The calendar entry is created for you</li>
+          </ul>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- ============ 3. SIGN-UP (step 3) ============ -->
   <section id="signup" class="border-t border-slate-200">
     <div class="max-w-5xl mx-auto px-4 py-16 text-center text-slate-400">Sign-up form: coming in step 3</div>
   </section>
+
+<script>
+/* ================= DEMO: fake booking flow ================= */
+(function () {
+  const HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]; // slot start times
+  const DAYS = 4;
+  const fmtDate = d => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const fmtHour = h => String(h).padStart(2, '0') + ':00';
+
+  // Fixed fake "taken" pattern per day so the demo looks the same every time.
+  const TAKEN = [[9, 12, 17, 18, 19], [8, 10, 18, 19, 20], [13, 14, 17, 18], [10, 11, 19, 20, 21]];
+
+  const dates = [...Array(DAYS)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return d; });
+  const state = { day: 0, hour: null };
+  const $ = id => document.getElementById(id);
+
+  function showStep(n) {
+    [1, 2, 3].forEach(i => $('demo-step-' + i).classList.toggle('hidden', i !== n));
+    document.querySelectorAll('#demo-steps [data-step]').forEach(el => {
+      const on = Number(el.dataset.step) === n;
+      el.className = 'flex-1 text-center py-2 ' + (on ? 'text-emerald-700 border-b-2 border-emerald-600' : 'text-slate-400');
+    });
+  }
+
+  function renderDates() {
+    $('demo-dates').innerHTML = dates.map((d, i) => {
+      const label = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : d.toLocaleDateString('en-GB', { weekday: 'short' });
+      const on = i === state.day;
+      return `<button data-day="${i}" class="rounded-lg border px-1 py-2 text-xs leading-tight ${on ? 'border-emerald-600 bg-emerald-50 text-emerald-800 font-semibold' : 'border-slate-300 bg-white hover:border-emerald-400'}">
+        ${label}<br><span class="text-[11px] opacity-70">${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })}</span></button>`;
+    }).join('');
+  }
+
+  function renderSlots() {
+    const taken = TAKEN[state.day];
+    $('demo-slots').innerHTML = HOURS.map(h => {
+      if (taken.includes(h)) {
+        return `<button disabled class="rounded-lg bg-slate-200 py-2 text-xs text-slate-400 line-through cursor-not-allowed">${fmtHour(h)}</button>`;
+      }
+      const on = h === state.hour;
+      return `<button data-hour="${h}" class="rounded-lg border py-2 text-xs font-medium ${on ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white hover:border-emerald-400'}">${fmtHour(h)}</button>`;
+    }).join('');
+    $('demo-pay-btn').disabled = state.hour === null;
+    $('demo-pay-btn').textContent = state.hour === null ? 'Pick a time first' : `Pay ฿100 deposit for ${fmtHour(state.hour)}`;
+  }
+
+  const slotText = () => `${fmtDate(dates[state.day])}, ${fmtHour(state.hour)}–${fmtHour(state.hour + 1)}`;
+
+  $('demo-dates').addEventListener('click', e => {
+    const b = e.target.closest('[data-day]'); if (!b) return;
+    state.day = Number(b.dataset.day); state.hour = null;
+    renderDates(); renderSlots();
+  });
+  $('demo-slots').addEventListener('click', e => {
+    const b = e.target.closest('[data-hour]'); if (!b) return;
+    state.hour = Number(b.dataset.hour); renderSlots();
+  });
+  $('demo-pay-btn').addEventListener('click', () => {
+    $('demo-pay-summary').textContent = 'Court 1 · ' + slotText();
+    showStep(2);
+  });
+  $('demo-back-btn').addEventListener('click', () => showStep(1));
+  $('demo-paid-btn').addEventListener('click', () => {
+    $('demo-confirm-text').textContent = 'Court 1 · ' + slotText();
+    $('demo-cal-title').textContent = '🏓 Court 1: Khun Demo Player';
+    $('demo-cal-time').textContent = slotText();
+    $('demo-noshow').checked = false;
+    updateNoShow();
+    $('demo-cal-empty').classList.add('hidden');
+    $('demo-cal-entry').classList.remove('hidden');
+    $('demo-noshow-box').classList.remove('hidden');
+    showStep(3);
+  });
+  $('demo-restart-btn').addEventListener('click', () => {
+    state.hour = null; renderSlots();
+    $('demo-cal-empty').classList.remove('hidden');
+    $('demo-cal-entry').classList.add('hidden');
+    $('demo-noshow-box').classList.add('hidden');
+    showStep(1);
+  });
+
+  function updateNoShow() {
+    const noShow = $('demo-noshow').checked;
+    $('demo-credit').textContent = noShow ? '฿100' : '฿0';
+    $('demo-credit').className = 'text-2xl font-bold ' + (noShow ? 'text-amber-600' : '');
+    $('demo-credit-note').textContent = noShow
+      ? 'Missed the game, so your ฿100 deposit became credit. Use it on your next booking.'
+      : 'Your deposit counts toward today\'s game.';
+    $('demo-cal-note').textContent = noShow
+      ? 'No-show: ฿100 deposit kept as player credit'
+      : 'Deposit ฿100 paid via PromptPay ✓';
+    $('demo-cal-entry').classList.toggle('border-amber-500', noShow);
+    $('demo-cal-entry').classList.toggle('border-emerald-600', !noShow);
+  }
+  $('demo-noshow').addEventListener('change', updateNoShow);
+
+  renderDates(); renderSlots(); showStep(1);
+})();
+</script>
 
 </body>
 </html>
