@@ -94,7 +94,7 @@ const DICT = {
     'q.hello': 'Hi! Can I book a court?',
     'c.whichDay': 'Sure! Which day?',
     'p.day': '{day}, please',
-    'c.whichTime': 'Free times on {day} (฿400/hour):',
+    'c.whichTime': '{day}: free times (฿400/hour)',
     'c.whichCourt': '{day} at {time}. Tap a free court:',
     'p.court': 'Court {court}, please',
     'courts.title': 'Courts at {time}',

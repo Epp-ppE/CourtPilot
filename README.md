@@ -8,7 +8,7 @@ except the sign-up form once you connect it to Google Sheets.
 | Page | File | What it shows |
 |---|---|---|
 | Landing | `index.html` | Tagline, three benefits, how it works, and the 2-week concierge pilot |
-| `/demo` | `demo/index.html` | Clickable booking flow: a player books in the court's LINE chat, picks a day and time, then taps a free court on a court map (8 courts, booked ones greyed out), and gets the owner's PromptPay QR (a random, unscannable demo pattern). The owner sees the booking in Google Calendar and in a credits sheet. "Mark no-show" turns the ฿100 deposit into credit, which pays the deposit on the next booking. |
+| `/demo` | `demo/index.html` | Clickable booking flow: a player books in the court's LINE chat, picks a day and time, then taps a free court on a court map (Owner A's 2 courts, booked ones greyed out; open Mon–Thu 9–18 and Fri–Sun 9–22), and gets the owner's PromptPay QR (a random, unscannable demo pattern). The owner sees the booking in Google Calendar and in a credits sheet. "Mark no-show" turns the ฿100 deposit into credit, which pays the deposit on the next booking. |
 | Sign-up | `index.html#signup` | Owner form, including "Would you reserve a pilot slot with a refundable ฿500?" |
 | Results | `index.html#results` | Sign-up totals, yes / maybe / no counts, a table, and a **Download CSV** button (not linked from the site) |
 
