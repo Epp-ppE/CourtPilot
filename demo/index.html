@@ -131,7 +131,7 @@
         state.step = 'done';
       } else {
         say('court', 'c.pay', { d, h });
-        say('court', null, { kind: 'qr' });
+        say('court', null, { kind: 'qr', seed: Math.floor(Math.random() * 2 ** 31) });
         state.step = 'pay';
       }
     },
@@ -153,6 +153,22 @@
   // ---------- rendering ----------
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+  // A fake, unscannable "QR code": the three corner squares plus random noise.
+  // Seeded per message so it doesn't change on re-render (e.g. switching language).
+  function noiseQr(seed) {
+    let a = seed >>> 0;
+    const rand = () => { a = (a + 0x6D2B79F5) >>> 0; let x = a; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+    const N = 25;
+    const inFinder = (x, y) => [[0, 0], [N - 7, 0], [0, N - 7]].some(([fx, fy]) => x >= fx - 1 && x <= fx + 7 && y >= fy - 1 && y <= fy + 7);
+    let rects = '';
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (!inFinder(x, y) && rand() < 0.5) rects += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
+    }
+    const finder = (fx, fy) => `<rect x="${fx}" y="${fy}" width="7" height="7"/><rect x="${fx + 1}" y="${fy + 1}" width="5" height="5" fill="#fff"/><rect x="${fx + 2}" y="${fy + 2}" width="3" height="3"/>`;
+    return `<svg viewBox="-2 -2 ${N + 4} ${N + 4}" class="h-full w-full" shape-rendering="crispEdges" role="img" aria-label="Demo QR code (not real)">
+      <rect x="-2" y="-2" width="${N + 4}" height="${N + 4}" fill="#fff"/><g fill="#111">${finder(0, 0)}${finder(N - 7, 0)}${finder(0, N - 7)}${rects}</g></svg>`;
+  }
+
   function msgHtml(m) {
     const params = {
       day: m.d != null ? dayLabel(m.d) : '',
@@ -165,11 +181,8 @@
     if (m.kind === 'qr') {
       return wrap(`<div class="w-52 rounded-2xl bg-white p-3 text-center shadow">
         <p class="text-xs font-semibold text-slate-600">${esc(t('qr.payTo'))}</p>
-        <div class="mx-auto mt-2 flex h-36 w-36 flex-col items-center justify-center rounded-lg border-4 border-dashed border-red-400 bg-red-50 p-2">
-          <span class="text-3xl">🚫</span>
-          <p class="mt-1 text-sm font-extrabold leading-tight text-red-600">${esc(t('qr.demo'))}</p>
-          <p class="mt-1 text-[10px] text-red-500">${esc(t('qr.note'))}</p>
-        </div>
+        <div class="mx-auto mt-2 h-36 w-36">${noiseQr(m.seed)}</div>
+        <p class="mt-1 text-[10px] text-slate-400">${esc(t('qr.demo'))}</p>
         <p class="mt-2 text-lg font-bold">฿${DEPOSIT}</p></div>`);
     }
     if (m.kind === 'slip') {
