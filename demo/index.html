@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CourtPilot — booking demo</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased">
+
+  <header class="sticky top-0 z-10 bg-white/90 backdrop-blur border-b border-slate-200">
+    <nav class="max-w-6xl mx-auto flex items-center justify-between gap-2 px-4 py-3">
+      <a href="../index.html" class="flex items-center gap-2 font-bold text-lg">
+        <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">C</span>
+        CourtPilot
+      </a>
+      <div class="flex items-center gap-1 text-sm font-medium">
+        <a href="../index.html" class="hidden sm:block px-3 py-2 rounded-md hover:bg-slate-100" data-i18n="nav.home">Home</a>
+        <a href="../index.html#pilot" class="hidden sm:block px-3 py-2 rounded-md hover:bg-slate-100" data-i18n="nav.pilot">The pilot</a>
+        <a href="../index.html#signup" class="px-3 py-2 rounded-md bg-emerald-600 text-white hover:bg-emerald-700" data-i18n="nav.join">Join the pilot</a>
+        <button data-lang-toggle class="ml-1 rounded-md border border-slate-300 px-3 py-2 hover:bg-slate-100">ไทย</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-10">
+    <div class="text-center max-w-3xl mx-auto">
+      <h1 class="text-3xl font-bold" data-i18n="demo.title"></h1>
+      <p class="mt-3 text-slate-600" data-i18n="demo.sub"></p>
+      <p class="mt-3 inline-block rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-800" data-i18n="demo.hint"></p>
+    </div>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-2 items-start">
+
+      <!-- ===== Player side: LINE-style chat ===== -->
+      <div class="mx-auto w-full max-w-sm">
+        <div class="rounded-[2rem] border-8 border-slate-800 shadow-xl overflow-hidden bg-[#8ca5c9]">
+          <!-- chat header -->
+          <div class="flex items-center gap-3 bg-slate-800 px-4 py-3 text-white">
+            <span class="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-500 text-lg">🏓</span>
+            <div class="leading-tight">
+              <p class="font-semibold"><span data-i18n="chat.court"></span>
+                <span class="ml-1 rounded bg-white/20 px-1.5 text-[10px] uppercase" data-i18n="chat.demoTag"></span></p>
+              <p class="text-xs text-emerald-300">LINE</p>
+            </div>
+          </div>
+          <!-- messages -->
+          <div id="chat" class="h-[28rem] overflow-y-auto space-y-3 px-3 py-4"></div>
+          <!-- quick replies -->
+          <div id="quick" class="flex flex-wrap gap-2 border-t border-slate-300 bg-white px-3 py-3 min-h-[3.5rem]"></div>
+        </div>
+        <div class="mt-4 flex justify-center gap-4 text-sm">
+          <button id="reset" class="text-slate-500 hover:underline" data-i18n="demo.reset"></button>
+          <a href="../index.html" class="text-slate-500 hover:underline" data-i18n="demo.back"></a>
+        </div>
+      </div>
+
+      <!-- ===== Owner side: calendar + credits sheet ===== -->
+      <div class="space-y-6">
+        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p class="flex items-center gap-2 text-sm font-semibold text-slate-600">📅 <span data-i18n="cal.title"></span></p>
+          <div id="cal" class="mt-3 space-y-2"></div>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p class="flex items-center gap-2 text-sm font-semibold text-slate-600">
+            <span class="inline-flex h-5 w-5 items-center justify-center rounded bg-green-600 text-[10px] font-bold text-white">▦</span>
+            <span data-i18n="sheet.title"></span>
+          </p>
+          <div class="mt-3 overflow-x-auto">
+            <table class="min-w-full border border-slate-300 text-xs">
+              <thead class="bg-slate-100 text-left">
+                <tr>
+                  <th class="border border-slate-300 px-2 py-1" data-i18n="sheet.player"></th>
+                  <th class="border border-slate-300 px-2 py-1" data-i18n="sheet.booking"></th>
+                  <th class="border border-slate-300 px-2 py-1" data-i18n="sheet.deposit"></th>
+                  <th class="border border-slate-300 px-2 py-1" data-i18n="sheet.status"></th>
+                  <th class="border border-slate-300 px-2 py-1" data-i18n="sheet.credit"></th>
+                  <th class="border border-slate-300 px-2 py-1"></th>
+                </tr>
+              </thead>
+              <tbody id="sheet"></tbody>
+            </table>
+          </div>
+          <p id="balance" class="mt-3 text-sm font-semibold"></p>
+        </div>
+      </div>
+    </div>
+  </main>
+
+<script src="../assets/i18n.js"></script>
+<script>
+/* ================= DEMO: concierge trial at Owner A's court (fake data) ================= */
+(function () {
+  const $ = id => document.getElementById(id);
+  const HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21];
+  // Fixed fake "already booked" hours per day, so the demo looks the same every time.
+  const TAKEN = [[8, 9, 12, 17, 18, 19], [8, 10, 11, 18, 19, 20], [13, 14, 17, 18, 21]];
+  const DEPOSIT = 100;
+
+  const dates = TAKEN.map((_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return d; });
+  const locale = () => (getLang() === 'th' ? 'th-TH' : 'en-GB');
+  const hh = h => String(h).padStart(2, '0') + ':00';
+  const shortDate = d => dates[d].toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' });
+  const dayLabel = d => d === 0 ? t('day.today') : d === 1 ? t('day.tomorrow')
+    : dates[d].toLocaleDateString(locale(), { weekday: 'long' });
+  const slotText = (d, h) => `${shortDate(d)}, ${hh(h)}–${hh(h + 1)}`;
+
+  let state;
+  function reset() {
+    state = { msgs: [{ from: 'court', key: 'chat.greet' }], step: 'start', day: null, hour: null, credit: 0, bookings: [] };
+    render();
+  }
+
+  const say = (from, key, extra = {}) => state.msgs.push({ from, key, ...extra });
+  const isTaken = (d, h) => TAKEN[d].includes(h) || state.bookings.some(b => b.day === d && b.hour === h);
+
+  // ---------- actions ----------
+  const actions = {
+    hello() { say('player', 'q.hello'); say('court', 'c.whichDay'); state.step = 'day'; },
+    again() { say('player', 'q.again'); say('court', 'c.whichDay'); state.step = 'day'; },
+    day(d) { state.day = d; say('player', 'p.day', { d }); say('court', 'c.whichTime', { d }); state.step = 'time'; },
+    time(h) {
+      const d = state.day; state.hour = h;
+      say('player', 'p.time', { h });
+      if (state.credit >= DEPOSIT) {
+        const before = state.credit;
+        state.credit -= DEPOSIT;
+        state.bookings.push({ day: d, hour: h, paidBy: 'credit', status: 'booked' });
+        say('court', 'c.creditUsed', { d, h, credit: before });
+        state.step = 'done';
+      } else {
+        say('court', 'c.pay', { d, h });
+        say('court', null, { kind: 'qr' });
+        state.step = 'pay';
+      }
+    },
+    slip() {
+      say('player', null, { kind: 'slip' });
+      state.bookings.push({ day: state.day, hour: state.hour, paidBy: 'promptpay', status: 'booked' });
+      say('court', 'c.confirmed', { d: state.day, h: state.hour });
+      state.step = 'done';
+    },
+    noshow(i) {
+      const b = state.bookings[i];
+      if (!b || b.status === 'noshow') return;
+      b.status = 'noshow';
+      state.credit += DEPOSIT;
+      say('court', 'c.noshow', { d: b.day, h: b.hour });
+    },
+  };
+
+  // ---------- rendering ----------
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function msgHtml(m) {
+    const params = {
+      day: m.d != null ? dayLabel(m.d) : '',
+      time: m.h != null ? hh(m.h) : '',
+      slot: m.d != null && m.h != null ? slotText(m.d, m.h) : '',
+      credit: m.credit ?? '',
+    };
+    const court = m.from === 'court';
+    const wrap = inner => `<div class="flex ${court ? 'justify-start' : 'justify-end'}">${inner}</div>`;
+    if (m.kind === 'qr') {
+      return wrap(`<div class="w-52 rounded-2xl bg-white p-3 text-center shadow">
+        <p class="text-xs font-semibold text-slate-600">${esc(t('qr.payTo'))}</p>
+        <div class="mx-auto mt-2 flex h-36 w-36 flex-col items-center justify-center rounded-lg border-4 border-dashed border-red-400 bg-red-50 p-2">
+          <span class="text-3xl">🚫</span>
+          <p class="mt-1 text-sm font-extrabold leading-tight text-red-600">${esc(t('qr.demo'))}</p>
+          <p class="mt-1 text-[10px] text-red-500">${esc(t('qr.note'))}</p>
+        </div>
+        <p class="mt-2 text-lg font-bold">฿${DEPOSIT}</p></div>`);
+    }
+    if (m.kind === 'slip') {
+      return wrap(`<div class="rounded-2xl bg-white px-4 py-3 text-sm shadow">🧾 ${esc(t('p.slip'))}</div>`);
+    }
+    const bubble = court ? 'bg-white text-slate-800 rounded-tl-sm' : 'bg-[#a3e27f] text-slate-900 rounded-tr-sm';
+    return wrap(`<div class="max-w-[80%] rounded-2xl px-3 py-2 text-sm shadow ${bubble}">${esc(t(m.key, params))}</div>`);
+  }
+
+  function quickButtons() {
+    const btn = (action, arg, label, extra = '') =>
+      `<button data-action="${action}" data-arg="${arg ?? ''}" class="rounded-full border border-emerald-600 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 ${extra}">${esc(label)}</button>`;
+    switch (state.step) {
+      case 'start': return btn('hello', null, t('q.hello'));
+      case 'day': return dates.map((_, d) => btn('day', d, dayLabel(d))).join('');
+      case 'time': return HOURS.filter(h => !isTaken(state.day, h)).map(h => btn('time', h, hh(h))).join('');
+      case 'pay': return btn('slip', null, '🧾 ' + t('q.slip'), 'bg-emerald-600 text-white hover:bg-emerald-700');
+      case 'done': return btn('again', null, t('q.again'));
+    }
+    return '';
+  }
+
+  function render() {
+    $('chat').innerHTML = state.msgs.map(msgHtml).join('');
+    $('chat').scrollTop = $('chat').scrollHeight;
+    $('quick').innerHTML = quickButtons();
+
+    const sorted = state.bookings.map((b, i) => ({ ...b, i })).sort((a, b) => a.day - b.day || a.hour - b.hour);
+    const player = t('player.name');
+
+    $('cal').innerHTML = sorted.length ? sorted.map(b => {
+      const note = b.status === 'noshow' ? t('cal.noshow') : b.paidBy === 'credit' ? t('cal.credit') : t('cal.paid');
+      const color = b.status === 'noshow' ? 'border-amber-500' : 'border-emerald-600';
+      return `<div class="rounded-md border-l-4 ${color} bg-slate-50 p-3">
+        <p class="text-sm font-semibold">🏓 Court 1 · ${esc(player)}</p>
+        <p class="text-xs text-slate-600">${esc(slotText(b.day, b.hour))}</p>
+        <p class="mt-1 text-xs text-slate-500">${esc(note)}</p></div>`;
+    }).join('') : `<p class="text-sm text-slate-400">${esc(t('cal.empty'))}</p>`;
+
+    $('sheet').innerHTML = sorted.length ? sorted.map(b => {
+      const noshow = b.status === 'noshow';
+      return `<tr class="${noshow ? 'bg-amber-50' : ''}">
+        <td class="border border-slate-300 px-2 py-1 whitespace-nowrap">${esc(player)}</td>
+        <td class="border border-slate-300 px-2 py-1 whitespace-nowrap">${esc(slotText(b.day, b.hour))}</td>
+        <td class="border border-slate-300 px-2 py-1 whitespace-nowrap">${esc(t(b.paidBy === 'credit' ? 'sheet.byCredit' : 'sheet.promptpay'))}</td>
+        <td class="border border-slate-300 px-2 py-1 whitespace-nowrap">${esc(t(noshow ? 'sheet.noshowStatus' : 'sheet.booked'))}</td>
+        <td class="border border-slate-300 px-2 py-1 whitespace-nowrap ${noshow ? 'font-semibold text-amber-700' : 'text-slate-400'}">${noshow ? '+฿' + DEPOSIT : '–'}</td>
+        <td class="border border-slate-300 px-2 py-1 whitespace-nowrap">${noshow ? '' :
+          `<button data-action="noshow" data-arg="${b.i}" class="rounded bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-600">${esc(t('sheet.markNoshow'))}</button>`}</td>
+      </tr>`;
+    }).join('') : `<tr><td colspan="6" class="border border-slate-300 px-2 py-3 text-center text-slate-400">${esc(t('sheet.empty'))}</td></tr>`;
+
+    $('balance').textContent = t('sheet.balance', { player, credit: state.credit });
+    $('balance').className = 'mt-3 text-sm font-semibold ' + (state.credit > 0 ? 'text-amber-700' : 'text-slate-500');
+  }
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-action]'); if (!b) return;
+    const arg = b.dataset.arg === '' ? undefined : Number(b.dataset.arg);
+    actions[b.dataset.action](arg);
+    render();
+  });
+  $('reset').addEventListener('click', reset);
+  window.addEventListener('langchange', render);
+
+  reset();
+})();
+</script>
+</body>
+</html>

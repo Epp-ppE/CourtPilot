@@ -1,35 +1,70 @@
 # CourtPilot: pilot prototype
 
-A one-page prototype for small pickleball and badminton court owners in Bangkok
-(CMKL AI Innovation, Step 22). It has three parts:
+A small website prototype for owners of small pickleball and badminton courts in Bangkok
+(CMKL AI Innovation, Step 22). It's in **English and Thai**: use the **ไทย / EN** button at the top right.
+Payments, LINE, Google Calendar and the credits sheet are **mocked**. Nothing real is charged or sent,
+except the sign-up form once you connect it to Google Sheets.
 
-1. **Landing**: the value proposition ("Your court books itself. Keep the deposit when it rains.")
-2. **Demo**: a clickable mock of the player booking flow. The data is fake, and the QR box says "DEMO — do not pay".
-3. **Sign-up form**: owners enter their court details and say whether they would reserve a pilot slot with a refundable ฿500.
-
-There is no server, no login and no real payment.
+| Page | File | What it shows |
+|---|---|---|
+| Landing | `index.html` | Tagline, three benefits, how it works, and the 2-week concierge pilot |
+| `/demo` | `demo/index.html` | Clickable booking flow: a player books in the court's LINE chat and gets the owner's PromptPay QR (marked "DEMO — do not pay"). The owner sees the booking in Google Calendar and in a credits sheet. "Mark no-show" turns the ฿100 deposit into credit, which pays the deposit on the next booking. |
+| Sign-up | `index.html#signup` | Owner form, including "Would you reserve a pilot slot with a refundable ฿500?" |
+| Results | `index.html#results` | Sign-up totals, yes / maybe / no counts, a table, and a **Download CSV** button (not linked from the site) |
 
 ## How to open it
 
-Double-click `index.html` to open it in Chrome, Edge, Firefox or Safari.
+Double-click `index.html`. The **Demo** button opens `demo/index.html`.
 
-The page loads Tailwind CSS from `cdn.tailwindcss.com`, so it needs an internet
-connection. Without one, the page still works but has no styling.
+The pages load Tailwind CSS from `cdn.tailwindcss.com`, so they need internet. Without it, they still work but have no styling.
+If you host the folder on a website (for example GitHub Pages), the demo is at `/demo`.
 
-## How to see and export the results
+## Where sign-ups are saved
 
-1. Open `index.html#results` in the **same browser on the same computer** where the sign-ups were made.
-   You can also add `#results` to the end of the address in the address bar and press Enter.
-2. You'll see the total sign-ups, the yes / maybe / no counts for the ฿500 pilot slot, and a table of all submissions.
-3. Click **Download CSV**. The file is named `courtpilot-signups-YYYY-MM-DD.csv` and opens in Excel or Google Sheets, Thai text included.
-4. Click **← Back to site** to return to the normal page.
+Every sign-up is always saved in the browser (`localStorage`). If Google Sheets is connected (see below),
+it is **also** added as a new row in your Google Sheet.
 
-## Important: where the data is stored
+- **Without Google Sheets:** sign-ups only exist in the browser and device where the form was filled in.
+  Have owners fill in the form on your laptop or tablet, and download the CSV after each session.
+  Clearing browsing data or using a private window deletes them.
+- **With Google Sheets:** every sign-up from any device lands in your sheet.
 
-Sign-ups are saved in the browser's `localStorage`, under the key `courtpilot_signups`. This means:
+### See and export results
 
-- Data stays only in **that browser on that device**. Sign-ups made on someone else's phone won't appear on your laptop.
-  To collect sign-ups, have court owners fill in the form on **your** device, for example on a laptop or tablet you bring to the court.
-- Clearing browsing data, or using a private window, deletes the sign-ups. **Download the CSV after every session.**
-- To clear all sign-ups (for example, test entries), open the browser console on the page and run
-  `localStorage.removeItem('courtpilot_signups')`.
+1. Open `index.html#results` in the browser where the sign-ups were made.
+2. Click **Download CSV**. The file opens in Excel or Google Sheets, Thai text included.
+   The "Sent to Google Sheet" column shows whether each row also reached the sheet.
+3. Click **← Back to site** to return.
+
+To clear test entries, open the browser console on the page and run `localStorage.removeItem('courtpilot_signups')`.
+
+## Connect the sign-up form to Google Sheets (about 5 minutes)
+
+1. Create a new Google Sheet at https://sheets.new.
+2. In the sheet, open **Extensions → Apps Script**.
+3. Delete the code there, paste in everything from `google-apps-script/Code.gs`, and click **Save**.
+4. Click **Deploy → New deployment**. Click the ⚙️ gear and choose **Web app**.
+   - **Execute as:** Me
+   - **Who has access:** Anyone
+5. Click **Deploy**, allow the permissions Google asks for, and copy the **Web app URL**
+   (it looks like `https://script.google.com/macros/s/…/exec`).
+6. Open `assets/config.js` and paste the URL between the quotes:
+   ```js
+   SHEETS_URL: 'https://script.google.com/macros/s/…/exec',
+   ```
+7. Submit a test sign-up. A **Signups** tab with a new row should appear in your sheet.
+
+If you change `Code.gs` later, use **Deploy → Manage deployments → Edit → New version**, so the URL stays the same.
+
+**Privacy:** anyone who has the web app URL can add rows to your sheet, but cannot read it.
+Don't share the sheet itself publicly, because it contains owners' phone numbers and LINE IDs.
+
+## Files
+
+```
+index.html                   landing, pilot section, sign-up form, results view
+demo/index.html              clickable LINE booking demo (owner calendar + credits sheet)
+assets/i18n.js               all English and Thai text
+assets/config.js             Google Sheets web app URL (empty = browser only)
+google-apps-script/Code.gs   script that writes sign-ups into your Google Sheet
+```
