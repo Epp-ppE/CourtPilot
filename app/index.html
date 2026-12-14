@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CourtPilot booking app</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased">
+  <div id="banner"></div>
+  <header class="sticky top-0 z-10 bg-white/90 backdrop-blur border-b border-slate-200">
+    <nav class="max-w-5xl mx-auto flex items-center justify-between gap-2 px-4 py-3">
+      <a href="../index.html" class="flex items-center gap-2 font-bold text-lg">
+        <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">C</span>
+        CourtPilot
+      </a>
+      <div class="flex items-center gap-1 text-sm">
+        <a href="../index.html" class="hidden sm:block px-3 py-2 rounded-md hover:bg-slate-100" data-i18n="app.backSite"></a>
+        <button data-lang-toggle class="rounded-md border border-slate-300 px-3 py-2 hover:bg-slate-100">ไทย</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 py-12">
+    <h1 class="text-3xl font-bold text-center" data-i18n="home.title"></h1>
+    <p class="mt-3 text-center text-slate-600 max-w-2xl mx-auto" data-i18n="home.sub"></p>
+
+    <div class="mt-10 grid gap-5 md:grid-cols-3">
+      <a href="book.html" class="group rounded-2xl border border-slate-200 bg-white p-6 shadow-sm hover:border-emerald-400 hover:shadow">
+        <span class="text-3xl">📱</span>
+        <h2 class="mt-3 text-lg font-semibold group-hover:text-emerald-700" data-i18n="home.player"></h2>
+        <p class="mt-1 text-sm text-slate-600" data-i18n="home.playerSub"></p>
+      </a>
+      <a href="owner.html" class="group rounded-2xl border border-slate-200 bg-white p-6 shadow-sm hover:border-emerald-400 hover:shadow">
+        <span class="text-3xl">🧑‍💼</span>
+        <h2 class="mt-3 text-lg font-semibold group-hover:text-emerald-700" data-i18n="home.owner"></h2>
+        <p class="mt-1 text-sm text-slate-600" data-i18n="home.ownerSub"></p>
+      </a>
+      <a href="both.html" class="group rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-6 shadow-sm hover:shadow">
+        <span class="text-3xl">🔁</span>
+        <h2 class="mt-3 text-lg font-semibold text-emerald-800" data-i18n="home.both"></h2>
+        <p class="mt-1 text-sm text-slate-600" data-i18n="home.bothSub"></p>
+      </a>
+    </div>
+
+    <p class="mt-10 text-center text-sm text-slate-500"><a href="../demo/index.html" class="underline hover:text-slate-800" data-i18n="home.demo"></a></p>
+  </main>
+
+  <script src="../assets/config.js"></script>
+  <script src="../assets/i18n.js"></script>
+  <script src="../assets/app/strings.js"></script>
+  <script src="../assets/app/engine.js"></script>
+  <script src="../assets/app/api.js"></script>
+  <script src="../assets/app/common.js"></script>
+  <script>document.getElementById('banner').innerHTML = UI.modeBanner();</script>
+</body>
+</html>

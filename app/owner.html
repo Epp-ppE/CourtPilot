@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Owner dashboard — CourtPilot</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased">
+  <div id="banner"></div>
+  <header class="bg-white border-b border-slate-200">
+    <div class="max-w-5xl mx-auto flex items-center justify-between gap-2 px-4 py-3">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-600 font-bold text-white">C</span>
+        <div class="leading-tight min-w-0">
+          <p id="courtName" class="font-semibold truncate" data-i18n="o.title"></p>
+          <p class="text-xs text-slate-500"><span data-i18n="o.title"></span> · CourtPilot</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1">
+        <button data-lang-toggle class="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100">ไทย</button>
+        <button id="lock" class="hidden rounded-md px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100" data-i18n="o.logout"></button>
+      </div>
+    </div>
+  </header>
+
+  <!-- PIN -->
+  <main id="pinView" class="hidden max-w-sm mx-auto px-4 py-12">
+    <form id="pinForm" class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <h1 class="text-xl font-bold" data-i18n="o.pinTitle"></h1>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8"
+             class="mt-4 w-full rounded-lg border border-slate-300 px-3 py-3 text-center text-2xl tracking-[0.5em]">
+      <p id="pinError" class="mt-2 hidden text-sm text-rose-600"></p>
+      <button class="mt-4 w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700" data-i18n="o.enter"></button>
+      <p id="pinHint" class="mt-3 hidden text-center text-xs text-slate-500" data-i18n="o.pinHint"></p>
+    </form>
+  </main>
+
+  <!-- Dashboard -->
+  <main id="dash" class="hidden max-w-5xl mx-auto px-4 py-5">
+    <nav class="flex gap-1 border-b border-slate-200">
+      <button data-tab="bookings" class="tab -mb-px border-b-2 px-4 py-2 text-sm font-medium" data-i18n="o.tabBookings"></button>
+      <button data-tab="credits" class="tab -mb-px border-b-2 px-4 py-2 text-sm font-medium" data-i18n="o.tabCredits"></button>
+      <button data-tab="settings" class="tab -mb-px border-b-2 px-4 py-2 text-sm font-medium" data-i18n="o.tabSettings"></button>
+    </nav>
+    <div id="error" class="hidden mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"></div>
+    <section id="tab-bookings" class="mt-5"></section>
+    <section id="tab-credits" class="mt-5 hidden"></section>
+    <section id="tab-settings" class="mt-5 hidden"></section>
+  </main>
+
+  <!-- Detail panel -->
+  <div id="modal" class="hidden fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/40 p-0 sm:p-4">
+    <div id="modalBody" class="w-full sm:max-w-md max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white p-5 shadow-xl"></div>
+  </div>
+
+  <script src="../assets/config.js"></script>
+  <script src="../assets/i18n.js"></script>
+  <script src="../assets/app/strings.js"></script>
+  <script src="../assets/app/engine.js"></script>
+  <script src="../assets/app/api.js"></script>
+  <script src="../assets/app/common.js"></script>
+  <script>
+  (function () {
+    var esc = UI.esc;
+    var PIN_KEY = 'courtpilot_owner_pin';
+    var pin = sessionStorage.getItem(PIN_KEY) || '';
+    var data = null;          // response of 'owner'
+    var tab = 'bookings';
+    var selDate = '';
+    var modal = null;         // { kind: 'booking', id } | { kind: 'free', date, hour, court }
+    var busy = false;
+
+    var $ = function (id) { return document.getElementById(id); };
+    function money(n) { return '฿' + Number(n).toLocaleString('en-US'); }
+    function showError(res) {
+      var el = $('error');
+      if (!res) { el.classList.add('hidden'); return; }
+      el.textContent = UI.errorText(res); el.classList.remove('hidden');
+    }
+    function find(id) { return data.bookings.filter(function (b) { return b.id === id; })[0]; }
+    var ACTIVE = { hold: 1, pending: 1, confirmed: 1, noshow: 1, rain: 1, blocked: 1 };
+
+    // ---------- PIN ----------
+    function showPin(msg) {
+      $('dash').classList.add('hidden'); $('lock').classList.add('hidden'); $('pinView').classList.remove('hidden');
+      $('pinHint').classList.toggle('hidden', Api.mode !== 'test');
+      $('pinError').textContent = msg || ''; $('pinError').classList.toggle('hidden', !msg);
+      $('pin').value = ''; $('pin').focus();
+    }
+    $('pinForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      tryPin($('pin').value.trim());
+    });
+    function tryPin(p) {
+      return Api.call('login', { pin: p }).then(function (res) {
+        if (!res.ok) { showPin(UI.errorText(res)); return false; }
+        pin = p; sessionStorage.setItem(PIN_KEY, p);
+        $('pinView').classList.add('hidden'); $('dash').classList.remove('hidden'); $('lock').classList.remove('hidden');
+        return reload().then(function () { return true; });
+      });
+    }
+    $('lock').addEventListener('click', function () { pin = ''; sessionStorage.removeItem(PIN_KEY); data = null; closeModal(); showPin(); });
+
+    // ---------- data ----------
+    function reload() {
+      return Api.call('owner', { pin: pin }).then(function (res) {
+        if (!res.ok) {
+          if (res.error === 'wrong_pin' || res.error === 'locked') { sessionStorage.removeItem(PIN_KEY); showPin(UI.errorText(res)); }
+          else showError(res);
+          return;
+        }
+        data = res;
+        $('courtName').textContent = data.settings.courtName;
+        if (!selDate || selDate < CourtEngine.addDays(data.today, -7) || selDate > data.lastDay) selDate = data.today;
+        renderAll();
+      });
+    }
+    function act(action, params) {
+      if (busy) return Promise.resolve();
+      busy = true;
+      params = params || {}; params.pin = pin;
+      return Api.call(action, params).then(function (res) {
+        busy = false;
+        if (!res.ok) { showError(res); return res; }
+        showError(null);
+        return reload().then(function () { return res; });
+      });
+    }
+
+    // ---------- tabs ----------
+    function renderAll() {
+      document.querySelectorAll('.tab').forEach(function (b) {
+        var on = b.dataset.tab === tab;
+        b.className = 'tab -mb-px border-b-2 px-4 py-2 text-sm font-medium ' + (on ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-slate-500 hover:text-slate-800');
+      });
+      ['bookings', 'credits', 'settings'].forEach(function (k) { $('tab-' + k).classList.toggle('hidden', k !== tab); });
+      renderBookings();
+      renderCredits();
+      if (tab !== 'settings' || !$('settingsForm')) renderSettings();
+      if (modal) renderModal();
+    }
+
+    function renderBookings() {
+      var s = data.settings;
+      var pending = data.bookings.filter(function (b) { return b.status === 'pending'; })
+        .sort(function (a, b) { return String(a.paidAt).localeCompare(String(b.paidAt)); });
+
+      var html = '<div class="rounded-xl border ' + (pending.length ? 'border-orange-300 bg-orange-50' : 'border-slate-200 bg-white') + ' p-4">';
+      if (pending.length) {
+        html += '<h2 class="font-semibold text-orange-900">' + esc(t('o.check')) + ' (' + pending.length + ')</h2>' +
+          '<p class="text-sm text-orange-800">' + esc(t('o.checkSub', { n: s.deposit })) + '</p><div class="mt-3 space-y-2">';
+        pending.forEach(function (b) {
+          html += '<div class="flex flex-wrap items-center gap-3 rounded-lg bg-white border border-orange-200 p-3">' +
+            slipThumb(b) +
+            '<div class="min-w-0 flex-1 text-sm"><p class="font-semibold">' + esc(b.name) + ' · ' + money(b.deposit) + '</p>' +
+            '<p class="text-slate-600">' + esc(UI.slot(b.date, b.hour, data.today)) + ' · ' + esc(t('court.n', { n: b.court })) + ' · <span class="font-mono">' + esc(b.code) + '</span></p>' +
+            '<p class="text-slate-500">' + esc(UI.phone(b.phone)) + '</p></div>' +
+            '<div class="flex gap-2"><button data-do="confirm" data-id="' + b.id + '" class="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">' + esc(t('o.received')) + '</button>' +
+            '<button data-do="reject" data-id="' + b.id + '" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50">' + esc(t('o.notReceived')) + '</button></div></div>';
+        });
+        html += '</div>';
+      } else html += '<p class="text-sm text-slate-600">' + esc(t('o.allChecked')) + '</p>';
+      html += '</div>';
+
+      // day chips: last 3 days (to mark no-shows) through the last bookable day
+      html += '<div class="mt-5 flex gap-2 overflow-x-auto pb-1">';
+      for (var d = CourtEngine.addDays(data.today, -3); d <= data.lastDay; d = CourtEngine.addDays(d, 1)) {
+        var on = d === selDate;
+        var count = data.bookings.filter(function (b) { return b.date === d && (b.status === 'pending' || b.status === 'confirmed' || b.status === 'hold'); }).length;
+        html += '<button data-day="' + d + '" class="shrink-0 rounded-xl border px-3 py-2 text-sm ' +
+          (on ? 'border-emerald-600 bg-emerald-600 text-white' : d < data.today ? 'border-slate-200 bg-slate-100 text-slate-500' : 'border-slate-300 bg-white hover:border-emerald-500') + '">' +
+          esc(UI.dayName(d, data.today)) + (count ? ' <span class="ml-1 rounded-full ' + (on ? 'bg-white/25' : 'bg-emerald-100 text-emerald-800') + ' px-1.5 text-xs">' + count + '</span>' : '') + '</button>';
+      }
+      html += '</div>';
+
+      // the day grid: hours × courts
+      var day = data.bookings.filter(function (b) { return b.date === selDate && ACTIVE[b.status]; });
+      var hours = CourtEngine.hoursFor(s, selDate).slice();
+      day.forEach(function (b) { if (hours.indexOf(Number(b.hour)) < 0) hours.push(Number(b.hour)); });
+      hours.sort(function (a, b) { return a - b; });
+      var booked = day.filter(function (b) { return b.status === 'confirmed' || b.status === 'noshow'; });
+      var deposits = booked.reduce(function (sum, b) { return sum + (b.payment === 'promptpay' ? Number(b.deposit) : 0); }, 0);
+
+      html += '<div class="mt-4 flex flex-wrap items-baseline justify-between gap-2"><h2 class="text-lg font-semibold">' + esc(UI.longDate(selDate)) + '</h2>' +
+        '<p class="text-sm text-slate-500">' + esc(t('o.stats', { booked: booked.length, deposits: deposits.toLocaleString('en-US') })) + '</p></div>';
+      if (!hours.length) html += '<p class="mt-3 text-slate-500">' + esc(t('b.closedDay')) + '</p>';
+      else {
+        html += '<div class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white"><table class="w-full text-sm"><thead><tr class="bg-slate-50 text-left text-slate-600">' +
+          '<th class="w-20 px-3 py-2 font-medium"></th>';
+        for (var c = 1; c <= s.courts; c++) html += '<th class="px-3 py-2 font-medium">' + esc(t('court.n', { n: c })) + '</th>';
+        html += '</tr></thead><tbody>';
+        var now = data.now;
+        hours.forEach(function (h) {
+          var past = selDate < now.date || (selDate === now.date && h < now.hour);
+          html += '<tr class="border-t border-slate-100' + (past ? ' bg-slate-50/60' : '') + '"><td class="px-3 py-2 align-top font-mono text-slate-500">' + UI.pad(h) + '</td>';
+          for (var c = 1; c <= s.courts; c++) {
+            var here = day.filter(function (b) { return Number(b.hour) === h && Number(b.court) === c; });
+            html += '<td class="px-2 py-1.5 align-top">';
+            if (!here.length) {
+              html += past ? '<span class="block px-2 py-1.5 text-slate-300">—</span>'
+                : '<button data-free="' + h + ',' + c + '" class="w-full rounded-lg border border-dashed border-slate-200 px-2 py-1.5 text-left text-slate-400 hover:border-emerald-400 hover:text-emerald-700">' + esc(t('o.free')) + '</button>';
+            }
+            here.forEach(function (b) {
+              html += '<button data-open="' + b.id + '" class="mb-1 w-full rounded-lg border px-2 py-1.5 text-left hover:shadow ' + cellStyle(b.status) + '">' +
+                '<span class="block truncate font-medium">' + esc(b.name) + '</span>' +
+                '<span class="block text-xs opacity-80">' + esc(t('st.' + b.status)) + (b.payment === 'credit' ? ' · ' + esc(t('o.tabCredits')) : '') + '</span></button>';
+            });
+            html += '</td>';
+          }
+          html += '</tr>';
+        });
+        html += '</tbody></table></div><p class="mt-2 text-xs text-slate-500">' + esc(t('o.blockHint')) + '</p>';
+      }
+      $('tab-bookings').innerHTML = html;
+    }
+    function cellStyle(st) {
+      return {
+        hold: 'border-amber-300 bg-amber-50 text-amber-900', pending: 'border-orange-300 bg-orange-50 text-orange-900',
+        confirmed: 'border-emerald-300 bg-emerald-50 text-emerald-900', noshow: 'border-rose-300 bg-rose-50 text-rose-900',
+        rain: 'border-sky-300 bg-sky-50 text-sky-900', blocked: 'border-slate-300 bg-slate-100 text-slate-700',
+      }[st] || '';
+    }
+    function slipThumb(b, big) {
+      if (!b.slip) return big ? '<p class="text-sm text-slate-500">' + esc(t('o.noSlip')) + '</p>' : '';
+      if (String(b.slip).indexOf('data:image/') === 0) {
+        return '<a href="#" data-slip="' + b.id + '"><img src="' + esc(b.slip) + '" alt="' + esc(t('o.slip')) + '" class="' + (big ? 'max-h-80 rounded-lg border' : 'h-14 w-14 rounded object-cover border') + '"></a>';
+      }
+      return /^https:\/\//.test(b.slip) ? '<a href="' + esc(b.slip) + '" target="_blank" rel="noopener" class="text-sm text-emerald-700 underline">' + esc(t('o.slip')) + ' ↗</a>' : '';
+    }
+
+    // ---------- detail panel ----------
+    function openModal(m) { modal = m; renderModal(); $('modal').classList.remove('hidden'); }
+    function closeModal() { modal = null; $('modal').classList.add('hidden'); }
+    $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) closeModal(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+
+    function renderModal() {
+      var html = '';
+      var btn = function (doIt, label, style) {
+        return '<button data-do="' + doIt + '" data-id="' + (modal.id || '') + '" class="rounded-lg px-3 py-2.5 text-sm font-semibold ' + style + '">' + esc(label) + '</button>';
+      };
+      var primary = 'bg-emerald-600 text-white hover:bg-emerald-700', plain = 'border border-slate-300 bg-white hover:bg-slate-50';
+      if (modal.kind === 'booking') {
+        var b = find(modal.id);
+        if (!b) return closeModal();
+        html = '<div class="flex items-start justify-between gap-2"><div><p class="text-lg font-semibold">' + esc(b.name) + '</p>' +
+          '<p class="text-sm text-slate-600">' + esc(UI.longDate(b.date)) + ' · ' + esc(UI.hourRange(b.hour)) + ' · ' + esc(t('court.n', { n: b.court })) + '</p></div>' + UI.badge(b.status) + '</div>';
+        if (b.status !== 'blocked') {
+          html += '<dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">' +
+            '<dt class="text-slate-500">' + esc(t('o.phone')) + '</dt><dd><a class="text-emerald-700 underline" href="tel:' + esc(b.phone) + '">' + esc(UI.phone(b.phone)) + '</a></dd>' +
+            '<dt class="text-slate-500">' + esc(t('b.code')) + '</dt><dd class="font-mono">' + esc(b.code) + '</dd>' +
+            '<dt class="text-slate-500">' + esc(t('o.amount')) + '</dt><dd>' + esc(t('o.paidBy.' + (b.payment || 'promptpay'))) + ' · ' + money(b.deposit) + '</dd>' +
+            '</dl>';
+          if (b.calendarId) html += '<p class="mt-2 text-xs text-emerald-700">' + esc(t('o.inCalendar')) + '</p>';
+          if (b.status === 'pending' || b.status === 'hold') html += '<div class="mt-3">' + slipThumb(b, true) + '</div>';
+        }
+        html += '<div class="mt-4 grid grid-cols-2 gap-2">';
+        if (b.status === 'pending' || b.status === 'hold') html += btn('confirm', t('o.received'), primary) + btn('reject', t('o.notReceived'), plain);
+        else if (b.status === 'confirmed') {
+          html += btn('noshow', t('o.markNoshow'), 'bg-rose-600 text-white hover:bg-rose-700') + btn('rain', t('o.markRain'), 'bg-sky-600 text-white hover:bg-sky-700');
+          if (b.payment !== 'none') html += btn('cancelCredit', t('o.cancelCredit'), plain);
+          html += btn('cancelNoCredit', t('o.cancelNoCredit'), plain);
+        }
+        else if (b.status === 'noshow' || b.status === 'rain') html += btn('undo', t('o.undo'), plain);
+        else if (b.status === 'blocked') html += btn('unblock', t('o.unblock'), plain);
+        html += '<button data-do="close" class="rounded-lg px-3 py-2.5 text-sm text-slate-500 hover:bg-slate-100">' + esc(t('close')) + '</button></div>';
+      } else {
+        html = '<p class="text-lg font-semibold">' + esc(t('o.blockTitle', { slot: UI.slot(modal.date, modal.hour, data.today) })) + '</p>' +
+          '<label class="mt-3 block text-sm"><span class="font-medium">' + esc(t('o.blockNote')) + '</span>' +
+          '<input id="blockNote" maxlength="40" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" placeholder="' + esc(t('o.blockNotePh')) + '"></label>' +
+          '<div class="mt-4 grid grid-cols-2 gap-2">' +
+          '<button data-do="block" data-court="' + modal.court + '" class="rounded-lg bg-slate-800 px-3 py-2.5 text-sm font-semibold text-white hover:bg-slate-900">' + esc(t('o.blockOne', { n: modal.court })) + '</button>' +
+          (data.settings.courts > 1 ? '<button data-do="block" data-court="0" class="rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-semibold hover:bg-slate-50">' + esc(t('o.blockAll')) + '</button>' : '') +
+          '<button data-do="close" class="rounded-lg px-3 py-2.5 text-sm text-slate-500 hover:bg-slate-100">' + esc(t('close')) + '</button></div>';
+      }
+      $('modalBody').innerHTML = html;
+    }
+
+    // ---------- credits ----------
+    function renderCredits() {
+      var bal = data.balances.slice().sort(function (a, b) { return b.balance - a.balance; });
+      var html = '<div class="flex flex-wrap items-center justify-between gap-2"><h2 class="text-lg font-semibold">' + esc(t('o.creditsTitle')) + '</h2>' +
+        '<div class="flex gap-2 text-sm"><button data-export="bookings" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 hover:bg-slate-50">⬇ ' + esc(t('o.exportBookings')) + '</button>' +
+        '<button data-export="credits" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 hover:bg-slate-50">⬇ ' + esc(t('o.exportCredits')) + '</button></div></div>';
+      if (!bal.length) html += '<p class="mt-3 text-slate-500">' + esc(t('o.creditsEmpty')) + '</p>';
+      else {
+        html += '<div class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white"><table class="w-full text-sm"><thead><tr class="bg-slate-50 text-left text-slate-600">' +
+          '<th class="px-3 py-2 font-medium">' + esc(t('o.player')) + '</th><th class="px-3 py-2 font-medium">' + esc(t('o.phone')) + '</th><th class="px-3 py-2 text-right font-medium">' + esc(t('o.balance')) + '</th></tr></thead><tbody>';
+        bal.forEach(function (r) {
+          html += '<tr class="border-t border-slate-100"><td class="px-3 py-2">' + esc(r.name) + '</td><td class="px-3 py-2">' + esc(UI.phone(r.phone)) + '</td>' +
+            '<td class="px-3 py-2 text-right font-semibold ' + (r.balance > 0 ? 'text-emerald-700' : 'text-slate-400') + '">' + money(r.balance) + '</td></tr>';
+        });
+        html += '</tbody></table></div>';
+      }
+
+      html += '<form id="adjustForm" class="mt-5 rounded-xl border border-slate-200 bg-white p-4"><p class="font-medium">' + esc(t('o.adjust')) + '</p>' +
+        '<div class="mt-3 grid gap-3 sm:grid-cols-4">' +
+        field('adjPhone', t('o.phone'), 'tel') + field('adjName', t('o.player'), 'text') + field('adjAmount', t('o.adjustAmount'), 'number') + field('adjNote', t('o.adjustNote'), 'text') +
+        '</div><button class="mt-3 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">' + esc(t('o.adjustSave')) + '</button></form>';
+
+      var hist = data.credits.slice().reverse();
+      if (hist.length) {
+        html += '<h3 class="mt-6 font-semibold">' + esc(t('o.history')) + '</h3><div class="mt-2 overflow-x-auto rounded-xl border border-slate-200 bg-white"><table class="w-full text-sm"><thead><tr class="bg-slate-50 text-left text-slate-600">' +
+          '<th class="px-3 py-2 font-medium">' + esc(t('o.when')) + '</th><th class="px-3 py-2 font-medium">' + esc(t('o.player')) + '</th><th class="px-3 py-2 font-medium">' + esc(t('o.reason')) + '</th><th class="px-3 py-2 text-right font-medium">' + esc(t('o.amount')) + '</th></tr></thead><tbody>';
+        hist.forEach(function (c) {
+          var bk = c.bookingId ? find(c.bookingId) : null;
+          html += '<tr class="border-t border-slate-100"><td class="px-3 py-2 whitespace-nowrap text-slate-500">' + esc(UI.shortDate(CourtEngine.bkk(Date.parse(c.at)).date)) + '</td>' +
+            '<td class="px-3 py-2">' + esc(c.name) + '<span class="block text-xs text-slate-500">' + esc(UI.phone(c.phone)) + '</span></td>' +
+            '<td class="px-3 py-2">' + esc(t('o.reason.' + c.reason)) + (bk ? '<span class="block text-xs text-slate-500">' + esc(UI.slot(bk.date, bk.hour)) + ' · ' + esc(t('court.n', { n: bk.court })) + '</span>' : '') + (c.note ? '<span class="block text-xs text-slate-500">' + esc(c.note) + '</span>' : '') + '</td>' +
+            '<td class="px-3 py-2 text-right font-semibold ' + (c.amount > 0 ? 'text-emerald-700' : 'text-slate-600') + '">' + (c.amount > 0 ? '+' : '−') + money(Math.abs(c.amount)) + '</td></tr>';
+        });
+        html += '</tbody></table></div>';
+      }
+      $('tab-credits').innerHTML = html;
+
+      $('adjustForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        act('adjust', { phone: $('adjPhone').value, name: $('adjName').value, amount: $('adjAmount').value, note: $('adjNote').value })
+          .then(function (res) { if (res && res.ok) UI.toast(t('o.s.saved')); });
+      });
+    }
+    function field(id, label, type) {
+      return '<label class="block text-sm"><span class="text-slate-600">' + esc(label) + '</span><input id="' + id + '" type="' + type + '" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"></label>';
+    }
+
+    function exportCsv(kind) {
+      var rows;
+      if (kind === 'bookings') {
+        rows = [['Code', 'Date', 'Time', 'Court', 'Name', 'Phone', 'Status', 'Deposit paid by', 'Deposit (THB)', 'Booked at', 'Player said paid', 'Confirmed at']];
+        data.bookings.slice().sort(function (a, b) { return (a.date + pad2(a.hour)).localeCompare(b.date + pad2(b.hour)); }).forEach(function (b) {
+          rows.push([b.code, b.date, UI.hourRange(b.hour), b.court, b.name, b.phone, b.status, b.payment, b.deposit, b.createdAt, b.paidAt, b.confirmedAt]);
+        });
+      } else {
+        rows = [['When', 'Name', 'Phone', 'Amount (THB)', 'Reason', 'Booking code', 'Note']];
+        data.credits.forEach(function (c) {
+          var bk = c.bookingId ? find(c.bookingId) : null;
+          rows.push([c.at, c.name, c.phone, c.amount, c.reason, bk ? bk.code : '', c.note]);
+        });
+      }
+      UI.download('courtpilot-' + kind + '-' + data.today + '.csv', UI.csv(rows), 'text/csv;charset=utf-8');
+    }
+    function pad2(h) { return ('0' + h).slice(-2); }
+
+    // ---------- settings ----------
+    function weekdayName(w) {
+      return new Date(Date.UTC(2024, 0, 7 + w)).toLocaleDateString(getLang() === 'th' ? 'th-TH' : 'en-GB', { weekday: 'long', timeZone: 'UTC' });
+    }
+    function hourOptions(sel, from, to) {
+      var o = '';
+      for (var h = from; h <= to; h++) o += '<option value="' + h + '"' + (h === Number(sel) ? ' selected' : '') + '>' + UI.pad(h) + '</option>';
+      return o;
+    }
+    function renderSettings() {
+      var s = data.settings;
+      var link = location.href.split('#')[0].split('?')[0].replace(/owner\.html$/, 'book.html');
+      var html = '<form id="settingsForm" class="space-y-5" novalidate>' +
+        '<div class="rounded-xl border border-emerald-200 bg-emerald-50 p-4"><p class="font-medium">' + esc(t('o.s.bookingLink')) + '</p>' +
+        '<p class="mt-1 break-all font-mono text-sm"><a class="text-emerald-800 underline" href="' + esc(link) + '" target="_blank" rel="noopener">' + esc(link) + '</a></p>' +
+        '<p class="mt-1 text-xs text-slate-600">' + esc(t('o.s.bookingLinkHelp')) + '</p></div>' +
+        '<div class="grid gap-4 sm:grid-cols-2 rounded-xl border border-slate-200 bg-white p-4">' +
+          input('courtName', t('o.s.courtName'), 'text', s.courtName) +
+          input('promptpay', t('o.s.promptpay'), 'text', s.promptpay, t('o.s.promptpayHelp'), 'numeric') +
+          input('courts', t('o.s.courts'), 'number', s.courts) +
+          input('price', t('o.s.price'), 'number', s.price) +
+          input('deposit', t('o.s.deposit'), 'number', s.deposit) +
+          input('holdMinutes', t('o.s.hold'), 'number', s.holdMinutes) +
+          input('daysAhead', t('o.s.ahead'), 'number', s.daysAhead) +
+          input('newPin', t('o.s.newPin'), 'password', '', '', 'numeric') +
+        '</div>' +
+        '<div class="rounded-xl border border-slate-200 bg-white p-4"><p class="font-medium">' + esc(t('o.s.hours')) + '</p><div class="mt-3 space-y-2">';
+      [1, 2, 3, 4, 5, 6, 0].forEach(function (w) {
+        var oc = s.hours[w] || [0, 0], closed = !(Number(oc[1]) > Number(oc[0]));
+        html += '<div class="flex flex-wrap items-center gap-2 text-sm"><span class="w-28 font-medium">' + esc(weekdayName(w)) + '</span>' +
+          '<select data-open="' + w + '" class="rounded-md border border-slate-300 px-2 py-1"' + (closed ? ' disabled' : '') + '>' + hourOptions(closed ? 9 : oc[0], 0, 23) + '</select>–' +
+          '<select data-close="' + w + '" class="rounded-md border border-slate-300 px-2 py-1"' + (closed ? ' disabled' : '') + '>' + hourOptions(closed ? 18 : oc[1], 1, 24) + '</select>' +
+          '<label class="ml-2 flex items-center gap-1 text-slate-600"><input type="checkbox" data-closed="' + w + '"' + (closed ? ' checked' : '') + '> ' + esc(t('o.s.closed')) + '</label></div>';
+      });
+      html += '</div></div>' +
+        '<div class="flex flex-wrap items-center gap-3"><button class="rounded-xl bg-emerald-600 px-5 py-2.5 font-semibold text-white hover:bg-emerald-700">' + esc(t('o.s.save')) + '</button>' +
+        (Api.mode === 'test' ? '<button type="button" id="resetTest" class="rounded-xl border border-rose-300 px-4 py-2.5 text-sm text-rose-700 hover:bg-rose-50">' + esc(t('o.s.reset')) + '</button>' : '') +
+        '</div></form>';
+      $('tab-settings').innerHTML = html;
+
+      $('settingsForm').addEventListener('change', function (e) {
+        var w = e.target.dataset.closed;
+        if (w != null) {
+          document.querySelector('[data-open="' + w + '"]').disabled = e.target.checked;
+          document.querySelector('[data-close="' + w + '"]').disabled = e.target.checked;
+        }
+      });
+      $('settingsForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var hours = [];
+        for (var w = 0; w < 7; w++) {
+          hours.push(document.querySelector('[data-closed="' + w + '"]').checked ? [0, 0]
+            : [Number(document.querySelector('[data-open="' + w + '"]').value), Number(document.querySelector('[data-close="' + w + '"]').value)]);
+        }
+        var val = function (id) { return $('s_' + id).value; };
+        var newPin = val('newPin');
+        act('settings', { settings: {
+          courtName: val('courtName'), promptpay: val('promptpay'), courts: val('courts'), price: val('price'),
+          deposit: val('deposit'), holdMinutes: val('holdMinutes'), daysAhead: val('daysAhead'), hours: hours, newPin: newPin,
+        } }).then(function (res) {
+          if (!res || !res.ok) return;
+          if (newPin) { pin = newPin; sessionStorage.setItem(PIN_KEY, newPin); }
+          UI.toast(t('o.s.saved'));
+          renderSettings();
+        });
+      });
+      var reset = $('resetTest');
+      if (reset) reset.addEventListener('click', function () {
+        if (!confirm(t('o.s.resetSure'))) return;
+        Api.resetTest(); pin = ''; sessionStorage.removeItem(PIN_KEY); location.reload();
+      });
+    }
+    function input(id, label, type, value, help, mode) {
+      return '<label class="block text-sm"><span class="font-medium">' + esc(label) + '</span>' +
+        '<input id="s_' + id + '" type="' + type + '"' + (mode ? ' inputmode="' + mode + '"' : '') + ' value="' + esc(value) + '" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">' +
+        (help ? '<span class="mt-1 block text-xs text-slate-500">' + esc(help) + '</span>' : '') + '</label>';
+    }
+
+    // ---------- clicks ----------
+    document.addEventListener('click', function (e) {
+      var el;
+      if ((el = e.target.closest('[data-tab]'))) { tab = el.dataset.tab; showError(null); renderAll(); return; }
+      if ((el = e.target.closest('[data-day]'))) { selDate = el.dataset.day; renderBookings(); return; }
+      if ((el = e.target.closest('[data-open]')) && el.tagName === 'BUTTON') { openModal({ kind: 'booking', id: el.dataset.open }); return; }
+      if ((el = e.target.closest('[data-free]'))) {
+        var hc = el.dataset.free.split(',');
+        openModal({ kind: 'free', date: selDate, hour: Number(hc[0]), court: Number(hc[1]) }); return;
+      }
+      if ((el = e.target.closest('[data-export]'))) { exportCsv(el.dataset.export); return; }
+      if ((el = e.target.closest('[data-slip]'))) {
+        e.preventDefault();
+        var sb = find(el.dataset.slip);
+        if (sb) { var w = window.open(); if (w) w.document.write('<img src="' + sb.slip + '" style="max-width:100%">'); }
+        return;
+      }
+      if (!(el = e.target.closest('[data-do]'))) return;
+      var d = el.dataset.do, id = el.dataset.id, b = id ? find(id) : null;
+      var who = { name: b ? b.name : '', n: b ? b.deposit : 0 };
+      if (d === 'close') return closeModal();
+      if (d === 'confirm') return act('confirm', { id: id }).then(closeIfOk);
+      if (d === 'reject') { if (confirm(t('o.confirmReject'))) act('reject', { id: id }).then(closeIfOk); return; }
+      if (d === 'noshow') { if (confirm(t('o.confirmNoshow', who))) act('noshow', { id: id }).then(closeIfOk); return; }
+      if (d === 'rain') { if (confirm(t('o.confirmRain', who))) act('rain', { id: id }).then(closeIfOk); return; }
+      if (d === 'undo') return act('undo', { id: id }).then(closeIfOk);
+      if (d === 'unblock') return act('unblock', { id: id }).then(closeIfOk);
+      if (d === 'cancelCredit' || d === 'cancelNoCredit') {
+        if (confirm(t('o.confirmCancel', who))) act('ownerCancel', { id: id, credit: d === 'cancelCredit' }).then(closeIfOk);
+        return;
+      }
+      if (d === 'block') {
+        return act('block', { date: modal.date, hour: modal.hour, court: Number(el.dataset.court), note: $('blockNote').value }).then(closeIfOk);
+      }
+    });
+    function closeIfOk(res) { if (res && res.ok) closeModal(); }
+
+    window.addEventListener('langchange', function () { if (data) { $('tab-settings').innerHTML = ''; renderAll(); } });
+
+    // Refresh while open: new bookings and payments show up without reloading.
+    Api.onChange(function () {
+      if (!data || busy || (modal && modal.kind === 'free')) return;
+      var focused = document.activeElement;
+      if (focused && /INPUT|SELECT|TEXTAREA/.test(focused.tagName)) return; // don't wipe what the owner is typing
+      reload();
+    });
+
+    // ---------- start ----------
+    $('banner').innerHTML = UI.modeBanner();
+    var demo = new URLSearchParams(location.search).get('demo') === '1';
+    if (pin) tryPin(pin);
+    else if (demo && Api.mode === 'test') tryPin('1234').then(function (ok) { if (!ok) showPin(); });
+    else showPin();
+  })();
+  </script>
+</body>
+</html>

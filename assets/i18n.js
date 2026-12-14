@@ -11,6 +11,8 @@ const DICT = {
     // nav
     'nav.home': 'Home',
     'nav.demo': 'Demo',
+    'nav.app': 'Try the app',
+    'demo.toApp': 'This chat is a mock-up. Try the working booking app →',
     'nav.pilot': 'The pilot',
     'nav.join': 'Join the pilot',
     'lang.switch': 'ไทย',
@@ -138,6 +140,8 @@ const DICT = {
   th: {
     'nav.home': 'หน้าแรก',
     'nav.demo': 'เดโม',
+    'nav.app': 'ลองใช้แอป',
+    'demo.toApp': 'แชทนี้เป็นแบบจำลอง ลองใช้แอปจองที่ใช้งานได้จริง →',
     'nav.pilot': 'โครงการนำร่อง',
     'nav.join': 'สมัครเข้าร่วม',
     'lang.switch': 'EN',

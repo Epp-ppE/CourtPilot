@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Book a court — CourtPilot</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased">
+  <div id="banner"></div>
+  <header class="bg-white border-b border-slate-200">
+    <div class="max-w-md mx-auto flex items-center justify-between gap-2 px-4 py-3">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-lg">🏓</span>
+        <div class="leading-tight min-w-0">
+          <p id="courtName" class="font-semibold truncate"></p>
+          <p class="text-xs text-slate-500">CourtPilot</p>
+        </div>
+      </div>
+      <button data-lang-toggle class="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100">ไทย</button>
+    </div>
+  </header>
+
+  <main class="max-w-md mx-auto px-4 py-5">
+    <div id="view"><p class="text-slate-500" data-i18n="loading"></p></div>
+    <div id="error" class="hidden mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"></div>
+    <section id="mine" class="mt-8"></section>
+  </main>
+
+  <script src="../assets/config.js"></script>
+  <script src="../assets/i18n.js"></script>
+  <script src="../assets/app/strings.js"></script>
+  <script src="../assets/app/engine.js"></script>
+  <script src="../assets/app/api.js"></script>
+  <script src="../assets/app/common.js"></script>
+  <script src="../assets/vendor/qrcode.js"></script>
+  <script src="../assets/app/promptpay.js"></script>
+  <script>
+  (function () {
+    var esc = UI.esc;
+    var PLAYER_KEY = 'courtpilot_player';
+    var MINE_KEY = 'courtpilot_my_bookings';
+
+    var info = null;                       // { settings, days, now }
+    var pick = { date: '', hour: null, court: null };
+    var step = 'pick';                     // 'pick' | 'details' | 'booking'
+    var booking = null;                    // the booking shown in step 'booking'
+    var credit = 0;
+    var slipData = '';
+    var busy = false;
+    var timer = null;
+
+    var $ = function (id) { return document.getElementById(id); };
+    function me() { try { return JSON.parse(localStorage.getItem(PLAYER_KEY)) || {}; } catch (e) { return {}; } }
+    function mine() { try { return JSON.parse(localStorage.getItem(MINE_KEY)) || []; } catch (e) { return []; } }
+    function remember(id) {
+      var list = mine().filter(function (x) { return x !== id; });
+      list.unshift(id);
+      localStorage.setItem(MINE_KEY, JSON.stringify(list.slice(0, 10)));
+    }
+    function showError(res) {
+      var el = $('error');
+      if (!res) { el.classList.add('hidden'); return; }
+      el.textContent = typeof res === 'string' ? res : UI.errorText(res);
+      el.classList.remove('hidden');
+    }
+    function today() { return info ? info.now.date : ''; }
+    function money(n) { return '฿' + Number(n).toLocaleString('en-US'); }
+    function dayOf(date) { return (info.days || []).filter(function (d) { return d.date === date; })[0]; }
+
+    // ---------- data ----------
+    function loadInfo() {
+      return Api.call('info').then(function (res) {
+        if (!res.ok) { showError(res); return; }
+        info = res;
+        $('courtName').textContent = info.settings.courtName;
+        if (!pick.date || !dayOf(pick.date)) {
+          var firstOpen = info.days.filter(function (d) { return d.hours.length; })[0] || info.days[0];
+          pick.date = firstOpen ? firstOpen.date : '';
+        }
+        // Drop a picked time or court that is no longer free.
+        var d = dayOf(pick.date);
+        var h = d && d.hours.filter(function (x) { return x.hour === pick.hour; })[0];
+        if (!h || !h.free.length) { pick.hour = null; pick.court = null; }
+        else if (pick.court && h.free.indexOf(pick.court) < 0) pick.court = null;
+      });
+    }
+    function loadBooking(id) {
+      return Api.call('booking', { id: id }).then(function (res) {
+        if (!res.ok) { showError(res); booking = null; return; }
+        booking = res.booking; credit = res.credit || 0;
+      });
+    }
+
+    // ---------- views ----------
+    function render() {
+      clearInterval(timer);
+      if (!info) return;
+      if (step === 'booking') return renderBooking();
+      if (step === 'details') return renderDetails();
+      renderPick();
+    }
+
+    function renderPick() {
+      var s = info.settings;
+      var d = dayOf(pick.date);
+      var html = '<h1 class="text-2xl font-bold">' + esc(t('b.title')) + '</h1>' +
+        '<p class="mt-1 text-sm text-slate-500">' + esc(t('b.priceLine', { price: s.price, deposit: s.deposit })) + '</p>';
+
+      html += '<h2 class="mt-5 text-sm font-semibold text-slate-600">' + esc(t('b.pickDay')) + '</h2>' +
+        '<div class="mt-2 flex gap-2 overflow-x-auto pb-1">';
+      info.days.forEach(function (day) {
+        var on = day.date === pick.date;
+        var anyFree = day.hours.some(function (h) { return h.free.length; });
+        html += '<button data-act="day" data-date="' + day.date + '" class="shrink-0 rounded-xl border px-3 py-2 text-sm ' +
+          (on ? 'border-emerald-600 bg-emerald-600 text-white' : anyFree ? 'border-slate-300 bg-white hover:border-emerald-500' : 'border-slate-200 bg-slate-100 text-slate-400') + '">' +
+          esc(UI.dayName(day.date, today())) + '</button>';
+      });
+      html += '</div>';
+
+      html += '<h2 class="mt-5 text-sm font-semibold text-slate-600">' + esc(t('b.pickTime')) + '</h2>';
+      if (!d || !d.open) html += '<p class="mt-2 text-sm text-slate-500">' + esc(t('b.closedDay')) + '</p>';
+      else if (!d.hours.length) html += '<p class="mt-2 text-sm text-slate-500">' + esc(t('b.noTimes')) + '</p>';
+      else {
+        html += '<div class="mt-2 grid grid-cols-3 gap-2">';
+        d.hours.forEach(function (h) {
+          var on = h.hour === pick.hour, full = !h.free.length;
+          html += '<button data-act="hour" data-hour="' + h.hour + '"' + (full ? ' disabled' : '') + ' class="rounded-xl border px-2 py-2 text-center ' +
+            (on ? 'border-emerald-600 bg-emerald-600 text-white' : full ? 'border-slate-200 bg-slate-100 text-slate-400' : 'border-slate-300 bg-white hover:border-emerald-500') + '">' +
+            '<span class="block font-semibold">' + UI.pad(h.hour) + '</span>' +
+            '<span class="block text-xs ' + (on ? 'text-emerald-100' : '') + '">' + esc(full ? t('b.full') : t('b.free', { n: h.free.length })) + '</span></button>';
+        });
+        html += '</div>';
+      }
+
+      if (pick.hour != null && d) {
+        var h = d.hours.filter(function (x) { return x.hour === pick.hour; })[0];
+        html += '<h2 class="mt-5 text-sm font-semibold text-slate-600">' + esc(t('b.pickCourt')) + ' · ' + esc(UI.hourRange(pick.hour)) + '</h2>' +
+          '<div class="mt-2 grid grid-cols-2 gap-3">';
+        for (var c = 1; c <= s.courts; c++) {
+          var free = h && h.free.indexOf(c) >= 0, on = pick.court === c;
+          html += '<button data-act="court" data-court="' + c + '"' + (free ? '' : ' disabled') + ' class="flex h-24 flex-col items-center justify-center rounded-xl border-2 ' +
+            (on ? 'border-emerald-600 bg-emerald-600 text-white' : free ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:border-emerald-500' : 'border-slate-200 bg-slate-100 text-slate-400') + '">' +
+            '<span class="font-semibold">' + esc(t('court.n', { n: c })) + '</span>' +
+            '<span class="text-xs">' + (on ? '✓' : free ? esc(t('o.free')) : esc(t('b.booked'))) + '</span></button>';
+        }
+        html += '</div>';
+      }
+
+      html += '<button data-act="next"' + (pick.court ? '' : ' disabled') + ' class="mt-6 w-full rounded-xl py-3 font-semibold ' +
+        (pick.court ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'bg-slate-200 text-slate-400') + '">' + esc(t('b.next')) + '</button>';
+      $('view').innerHTML = html;
+    }
+
+    function renderDetails() {
+      var s = info.settings, p = me();
+      var covered = s.deposit === 0 || credit >= s.deposit;
+      var html = '<button data-act="back" class="text-sm text-slate-500 hover:underline">' + esc(t('back')) + '</button>' +
+        '<h1 class="mt-2 text-2xl font-bold">' + esc(t('b.details')) + '</h1>' +
+        '<form id="details" class="mt-4 space-y-4" novalidate>' +
+          '<label class="block"><span class="text-sm font-medium">' + esc(t('b.name')) + '</span>' +
+            '<input id="name" autocomplete="name" maxlength="40" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5" placeholder="' + esc(t('b.namePh')) + '" value="' + esc(p.name || '') + '"></label>' +
+          '<label class="block"><span class="text-sm font-medium">' + esc(t('b.phone')) + '</span>' +
+            '<input id="phone" type="tel" inputmode="tel" autocomplete="tel" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5" placeholder="' + esc(t('b.phonePh')) + '" value="' + esc(p.phone || '') + '">' +
+            '<span class="mt-1 block text-xs text-slate-500">' + esc(t('b.phoneWhy')) + '</span></label>' +
+          (credit > 0 ? '<p class="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-sm text-emerald-800">' + esc(t('b.youHaveCredit', { n: credit })) + '</p>' : '') +
+          '<div class="rounded-xl border border-slate-200 bg-white p-4 text-sm">' +
+            '<p class="font-semibold">' + esc(t('b.summary')) + '</p>' +
+            '<p class="mt-1 text-slate-600">' + esc(UI.longDate(pick.date)) + ' · ' + esc(UI.hourRange(pick.hour)) + ' · ' + esc(t('court.n', { n: pick.court })) + '</p>' +
+            '<dl class="mt-3 space-y-1">' +
+              row(t('b.courtFee'), money(s.price)) +
+              row(covered && s.deposit ? t('b.creditCovers') : t('b.depositNow'), money(s.deposit)) +
+              row(t('b.atCourt'), money(Math.max(0, s.price - s.deposit))) +
+            '</dl>' +
+            '<p class="mt-3 text-xs text-slate-500">' + esc(t('b.rule')) + '</p>' +
+          '</div>' +
+          '<button id="book" class="w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">' +
+            esc(s.deposit === 0 ? t('b.bookFree') : covered ? t('b.bookCredit') : t('b.bookPay', { n: s.deposit })) + '</button>' +
+        '</form>';
+      $('view').innerHTML = html;
+
+      function row(k, v) { return '<div class="flex justify-between"><dt class="text-slate-600">' + esc(k) + '</dt><dd class="font-medium">' + esc(v) + '</dd></div>'; }
+
+      $('phone').addEventListener('change', checkCredit);
+      $('details').addEventListener('submit', function (e) { e.preventDefault(); book(); });
+    }
+
+    function checkCredit() {
+      var phone = $('phone').value;
+      if (!CourtEngine.normalizePhone(phone)) return;
+      Api.call('credit', { phone: phone }).then(function (res) {
+        if (!res.ok || res.credit === credit) return;
+        credit = res.credit;
+        var keep = { name: $('name').value, phone: $('phone').value };
+        renderDetails();
+        $('name').value = keep.name; $('phone').value = keep.phone;
+      });
+    }
+
+    function book() {
+      if (busy) return;
+      var name = $('name').value.trim(), phone = $('phone').value.trim();
+      if (!name) return showError({ error: 'need_name' });
+      if (!CourtEngine.normalizePhone(phone)) return showError({ error: 'bad_phone' });
+      showError(null);
+      busy = true; $('book').disabled = true;
+      localStorage.setItem(PLAYER_KEY, JSON.stringify({ name: name, phone: phone }));
+      Api.call('hold', { date: pick.date, hour: pick.hour, court: pick.court, name: name, phone: phone }).then(function (res) {
+        busy = false;
+        if (!res.ok) {
+          showError(res);
+          if (res.error === 'taken' || res.error === 'past') { step = 'pick'; pick.court = null; return loadInfo().then(render); }
+          $('book').disabled = false;
+          return;
+        }
+        remember(res.booking.id);
+        openBooking(res.booking.id);
+      });
+    }
+
+    function openBooking(id, replace) {
+      slipData = '';
+      var url = location.pathname + '?b=' + encodeURIComponent(id);
+      if (replace) history.replaceState({ b: id }, '', url); else history.pushState({ b: id }, '', url);
+      step = 'booking';
+      return loadBooking(id).then(function () { render(); renderMine(); });
+    }
+
+    function renderBooking() {
+      if (!booking) { $('view').innerHTML = again(); return; }
+      var b = booking, s = info.settings;
+      var where = esc(UI.longDate(b.date)) + ' · ' + esc(UI.hourRange(b.hour)) + ' · ' + esc(t('court.n', { n: b.court }));
+      var head = '<div class="rounded-xl border border-slate-200 bg-white p-4">' +
+        '<div class="flex items-center justify-between gap-2"><p class="text-sm text-slate-500">' + esc(t('b.code')) + ' <span class="font-mono font-semibold text-slate-800">' + esc(b.code) + '</span></p>' + UI.badge(b.status) + '</div>' +
+        '<p class="mt-2 font-semibold">' + where + '</p>' +
+        '<p class="text-sm text-slate-500">' + esc(b.name) + ' · ' + esc(b.phone) + '</p></div>';
+      var html = '';
+
+      if (b.status === 'hold') {
+        var qr = PromptPay.svg(s.promptpay, b.deposit);
+        html = '<h1 class="text-2xl font-bold">' + esc(t('b.payTitle', { n: b.deposit })) + '</h1>' +
+          '<p class="mt-1 text-sm text-slate-600">' + esc(t('b.payHold', { court: b.court, mins: '\u0000' })).replace('\u0000', '<span id="countdown" class="font-mono font-semibold text-amber-700"></span>') + '</p>' +
+          '<div class="mt-4 rounded-xl border border-slate-200 bg-white p-4 text-center">' +
+            (qr
+              ? '<div class="mx-auto flex items-center justify-center gap-2 rounded-t-lg bg-[#113566] py-2 text-sm font-semibold text-white">PromptPay · พร้อมเพย์</div>' +
+                '<div id="qr" class="mx-auto w-60 max-w-full">' + qr + '</div>' +
+                '<p class="text-2xl font-bold">' + money(b.deposit) + '</p>' +
+                '<p class="text-sm text-slate-600">' + esc(t('b.payTo', { to: PromptPay.mask(s.promptpay) })) + ' · ' + esc(s.courtName) + '</p>' +
+                '<p class="mt-2 text-xs text-slate-500">' + esc(t('b.payHow')) + '</p>' +
+                '<button data-act="saveqr" class="mt-3 rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">' + esc(t('b.saveQr')) + '</button>'
+              : '<p class="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-sm text-amber-800">' + esc(t('b.noPromptpay')) + '</p>') +
+          '</div>' +
+          '<label class="mt-4 block rounded-xl border border-dashed border-slate-300 bg-white px-4 py-3 text-sm cursor-pointer">' +
+            '<span class="font-medium">' + esc(t('b.slip')) + '</span> <span class="text-slate-500">' + esc(t('b.slipHelp')) + '</span>' +
+            '<input id="slip" type="file" accept="image/*" class="mt-2 block w-full text-sm">' +
+            '<span id="slipOk" class="' + (slipData ? '' : 'hidden ') + 'mt-2 flex items-center gap-2 text-emerald-700">' +
+              '<img id="slipThumb" class="h-12 w-12 rounded object-cover" src="' + esc(slipData) + '" alt="">' + esc(t('b.slipAdded')) + '</span>' +
+          '</label>' +
+          '<button data-act="paid" class="mt-4 w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">' + esc(t('b.paid')) + '</button>' +
+          '<button data-act="cancel" class="mt-2 w-full rounded-xl py-2 text-sm text-slate-500 hover:underline">' + esc(t('b.cancel')) + '</button>' +
+          '<div class="mt-4">' + head + '</div>';
+      } else if (b.status === 'pending') {
+        html = '<div class="text-center"><div class="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-orange-200 border-t-orange-500"></div>' +
+          '<h1 class="mt-3 text-xl font-bold">' + esc(t('b.pendingTitle')) + '</h1>' +
+          '<p class="mt-1 text-sm text-slate-600">' + esc(t('b.pendingSub')) + '</p></div>' +
+          '<div class="mt-4">' + head + '</div>' + copyLink();
+      } else if (b.status === 'confirmed') {
+        html = '<div class="text-center"><div class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-2xl text-white">✓</div>' +
+          '<h1 class="mt-3 text-2xl font-bold">' + esc(t('b.confirmedTitle')) + '</h1>' +
+          '<p class="mt-1 text-slate-600">' + esc(t('b.confirmedSub', { n: Math.max(0, b.price - b.deposit) })) + '</p>' +
+          (b.payment === 'credit' ? '<p class="mt-1 text-sm text-emerald-700">' + esc(t('b.confirmedCredit')) + '</p>' : '') + '</div>' +
+          '<div class="mt-4">' + head + '</div>' +
+          '<button data-act="ics" class="mt-3 w-full rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-medium hover:bg-slate-50">📅 ' + esc(t('b.addCal')) + '</button>' +
+          copyLink() + again();
+      } else if (b.status === 'noshow' || b.status === 'rain') {
+        html = '<h1 class="text-2xl font-bold">' + esc(t(b.status === 'rain' ? 'b.rainTitle' : 'b.noshowTitle')) + '</h1>' +
+          '<p class="mt-1 text-slate-600">' + esc(t('b.creditTitleSub', { n: b.deposit })) + '</p>' +
+          '<p class="mt-2 inline-block rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1.5 font-semibold text-emerald-800">' + esc(t('b.yourCredit', { n: credit })) + '</p>' +
+          '<div class="mt-4">' + head + '</div>' + again();
+      } else if (b.status === 'expired') {
+        html = '<h1 class="text-2xl font-bold">' + esc(t('b.expiredTitle')) + '</h1>' +
+          '<p class="mt-1 text-slate-600">' + esc(t('b.expiredSub')) + '</p>' +
+          '<button data-act="paid" class="mt-4 w-full rounded-xl border border-emerald-600 py-2.5 font-semibold text-emerald-700 hover:bg-emerald-50">' + esc(t('b.paid')) + '</button>' +
+          '<div class="mt-4">' + head + '</div>' + again();
+      } else if (b.status === 'rejected') {
+        html = '<h1 class="text-2xl font-bold">' + esc(t('b.rejectedTitle')) + '</h1>' +
+          '<p class="mt-1 text-slate-600">' + esc(t('b.rejectedSub')) + '</p><div class="mt-4">' + head + '</div>' + again();
+      } else {
+        html = '<h1 class="text-2xl font-bold">' + esc(t('b.cancelledTitle')) + '</h1><div class="mt-4">' + head + '</div>' + again();
+      }
+      $('view').innerHTML = html;
+
+      if (b.status === 'hold') {
+        tick(); timer = setInterval(tick, 1000);
+        $('slip').addEventListener('change', function (e) {
+          var f = e.target.files[0];
+          if (!f) return;
+          UI.shrinkImage(f, 1000, 0.7).then(function (d) {
+            slipData = d;
+            $('slipThumb').src = d; $('slipOk').classList.remove('hidden');
+          }).catch(function () { slipData = ''; });
+        });
+      }
+    }
+
+    function tick() {
+      var left = Math.max(0, booking.holdUntil - Date.now());
+      var el = $('countdown');
+      if (el) el.textContent = Math.floor(left / 60000) + ':' + ('0' + Math.floor(left / 1000) % 60).slice(-2);
+      if (left <= 0) { clearInterval(timer); loadBooking(booking.id).then(render); }
+    }
+    function again() {
+      return '<button data-act="again" class="mt-3 w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700">' + esc(t('b.again')) + '</button>';
+    }
+    function copyLink() {
+      return '<button data-act="copy" class="mt-3 w-full text-sm text-slate-500 hover:underline">🔗 ' + esc(t('b.copyLink')) + '</button>';
+    }
+
+    function renderMine() {
+      var ids = mine();
+      if (!ids.length) { $('mine').innerHTML = ''; return; }
+      Promise.all(ids.slice(0, 5).map(function (id) { return Api.call('booking', { id: id }); })).then(function (list) {
+        var rows = list.filter(function (r) { return r.ok; }).map(function (r) {
+          var b = r.booking;
+          return '<button data-act="open" data-id="' + esc(b.id) + '" class="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-sm hover:border-emerald-400' +
+            (booking && booking.id === b.id && step === 'booking' ? ' ring-2 ring-emerald-200' : '') + '">' +
+            '<span>' + esc(UI.slot(b.date, b.hour, today())) + ' · ' + esc(t('court.n', { n: b.court })) + '</span>' + UI.badge(b.status) + '</button>';
+        });
+        $('mine').innerHTML = rows.length ? '<h2 class="text-sm font-semibold text-slate-600">' + esc(t('b.mine')) + '</h2><div class="mt-2 space-y-2">' + rows.join('') + '</div>' : '';
+      });
+    }
+
+    function ics(b) {
+      var start = new Date(CourtEngine.slotStartMs(b.date, b.hour));
+      var end = new Date(start.getTime() + 3600000);
+      function f(d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
+      return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//CourtPilot//EN', 'BEGIN:VEVENT',
+        'UID:' + b.id + '@courtpilot', 'DTSTAMP:' + f(new Date()), 'DTSTART:' + f(start), 'DTEND:' + f(end),
+        'SUMMARY:' + info.settings.courtName + ' · ' + t('court.n', { n: b.court }),
+        'DESCRIPTION:' + t('b.code') + ' ' + b.code, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    }
+
+    // ---------- events ----------
+    document.addEventListener('click', function (e) {
+      var el = e.target.closest('[data-act]');
+      if (!el || el.disabled) return;
+      var act = el.dataset.act;
+      showError(null);
+      if (act === 'day') { pick.date = el.dataset.date; pick.hour = null; pick.court = null; render(); }
+      else if (act === 'hour') {
+        pick.hour = Number(el.dataset.hour); pick.court = null;
+        var h = dayOf(pick.date).hours.filter(function (x) { return x.hour === pick.hour; })[0];
+        if (h && h.free.length === 1) pick.court = h.free[0]; // only one court left: pick it
+        render();
+      }
+      else if (act === 'court') { pick.court = Number(el.dataset.court); render(); }
+      else if (act === 'next') {
+        step = 'details';
+        var p = me();
+        var go = function () { render(); window.scrollTo(0, 0); };
+        if (CourtEngine.normalizePhone(p.phone)) Api.call('credit', { phone: p.phone }).then(function (r) { credit = r.ok ? r.credit : 0; go(); });
+        else { credit = 0; go(); }
+      }
+      else if (act === 'back') { step = 'pick'; render(); }
+      else if (act === 'again') {
+        history.pushState({}, '', location.pathname);
+        step = 'pick'; booking = null; pick.hour = null; pick.court = null;
+        loadInfo().then(function () { render(); renderMine(); window.scrollTo(0, 0); });
+      }
+      else if (act === 'open') { openBooking(el.dataset.id).then(function () { window.scrollTo(0, 0); }); }
+      else if (act === 'paid') {
+        if (busy) return;
+        busy = true; el.disabled = true;
+        Api.call('paid', { id: booking.id, slip: slipData }).then(function (res) {
+          busy = false;
+          if (!res.ok) { el.disabled = false; return showError(res); }
+          booking = res.booking; slipData = ''; render(); renderMine();
+        });
+      }
+      else if (act === 'cancel') {
+        if (!confirm(t('b.cancelSure'))) return;
+        Api.call('cancel', { id: booking.id }).then(function (res) {
+          if (!res.ok) return showError(res);
+          booking = res.booking; render(); renderMine();
+        });
+      }
+      else if (act === 'saveqr') {
+        var a = document.createElement('a');
+        a.href = PromptPay.dataUrl(info.settings.promptpay, booking.deposit, 10);
+        a.download = 'promptpay-' + booking.code + '.png';
+        document.body.appendChild(a); a.click(); a.remove();
+      }
+      else if (act === 'ics') { UI.download('courtpilot-' + booking.code + '.ics', ics(booking), 'text/calendar'); }
+      else if (act === 'copy') {
+        var link = location.href;
+        (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(function () { UI.toast(t('b.copied')); }, function () { prompt('', link); });
+      }
+    });
+
+    window.addEventListener('popstate', function () { start(); });
+    window.addEventListener('langchange', function () { render(); renderMine(); });
+
+    // Keep the page fresh: free times while picking, status while waiting for the owner.
+    Api.onChange(function () {
+      if (busy) return;
+      if (step === 'booking' && booking) {
+        var before = booking.status;
+        loadBooking(booking.id).then(function () { if (booking && booking.status !== before) { render(); renderMine(); } });
+      } else if (step === 'pick') {
+        loadInfo().then(render);
+      }
+    });
+
+    function start() {
+      $('banner').innerHTML = UI.modeBanner();
+      var id = new URLSearchParams(location.search).get('b');
+      loadInfo().then(function () {
+        if (!info) return;
+        if (id) { step = 'booking'; return loadBooking(id).then(function () { render(); renderMine(); }); }
+        step = 'pick'; render(); renderMine();
+      });
+    }
+    start();
+  })();
+  </script>
+</body>
+</html>
