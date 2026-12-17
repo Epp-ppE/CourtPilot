@@ -231,6 +231,7 @@ test('slip check: a correct slip confirms at once, wrong ones go to the owner', 
 
 test('slip check needs the owner\'s PromptPay number', () => {
   const s = fresh();
+  s.settings.promptpay = '';
   const b = hold(s).response.booking;
   const r = call(s, 'paid', { id: b.id, slip: 'x', check: { read: true, transRef: 'A', amount: 100, receiver: '5678' } });
   assert.equal(r.response.booking.check, 'no_promptpay');
