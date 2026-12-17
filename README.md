@@ -36,6 +36,10 @@ There are two parts:
 Test mode shows a yellow banner on every page. It is good for trying the flow and presenting, but a player's
 phone and the owner's phone don't share data, so use live mode for real bookings.
 
+**Both at once:** once the site is live, add `?mode=test` to any app page (for example `app/both.html?mode=test`)
+to use test mode in that browser, with the demo slips, without touching the real sheet. The browser remembers it;
+the banner's **Back to live mode** link (or `?mode=live`) switches back.
+
 ### Automatic slip check
 
 Most small Thai shops check slips by hand. CourtPilot checks them automatically:
@@ -110,6 +114,26 @@ If you change the script later, use **Deploy → Manage deployments → ✏️ E
 - Anyone with the web app URL can create bookings, the same as with the public booking page. They can't read the sheet.
 - Don't share the sheet: it has players' names and phone numbers.
 - Change the PIN from `1234` before sharing the booking link.
+
+## Testing with players
+
+Players aren't the paying customer, but they test the riskiest player-side assumption: will they pay a deposit
+to book?
+
+**In person (works in either mode).** Set your own PromptPay number in **Settings**, keep the deposit at ฿100, and
+hand the player your phone with `app/book.html` open. Ask them to book a slot, without helping. They scan the QR
+with their own bank app, pay, and attach a screenshot of the slip. Real slips can't be read by the mock reader,
+so the payment appears under **Check these payments**: tap **Received**, then refund them. Afterwards, mark the
+booking **Rained out → credit** and show them the credit.
+
+**Remote (live mode).** Send the booking link by LINE. Players book on their own phones, and you check payments on
+the owner dashboard from yours.
+
+**Ask afterwards:** Would you book this way instead of calling? Is a deposit that turns into credit fair? Would a
+deposit stop you booking a court?
+
+**Count:** how many finished booking, how many paid, and where they got stuck. Set the pass bar before you start,
+for example 4 of 5 players book and pay.
 
 ## The website
 

@@ -6,12 +6,26 @@
 //   Test mode: BOOKING_API_URL is empty. The same engine runs in this browser and keeps
 //              the data in localStorage, so you can try both sides with no setup.
 //
+// A live site can still be opened in test mode, for presenting with the demo slips:
+// add ?mode=test to any app page. The choice is kept in this browser until ?mode=live.
+//
 // Api.call(action, params) → Promise of { ok: true, … } or { ok: false, error: 'code' }
 
 var Api = (function () {
   var STATE_KEY = 'courtpilot_app_state';
+  var MODE_KEY = 'courtpilot_mode';
   var url = ((window.COURTPILOT_CONFIG || {}).BOOKING_API_URL || '').trim();
-  var mode = url ? 'live' : 'test';
+  var asked = (location.search.match(/[?&]mode=(test|live)\b/) || [])[1];
+  try {
+    if (asked === 'test') localStorage.setItem(MODE_KEY, 'test');
+    if (asked === 'live') localStorage.removeItem(MODE_KEY);
+  } catch (e) { /* storage blocked: use the URL alone */ }
+  var forcedTest = asked === 'test' || (asked !== 'live' && (function () {
+    try { return localStorage.getItem(MODE_KEY) === 'test'; } catch (e) { return false; }
+  })());
+  var mode = url && !forcedTest ? 'live' : 'test';
+  // true when a live backend is set up but this browser chose test mode
+  var canGoLive = !!url && mode === 'test';
 
   function loadLocal() {
     try {
@@ -61,5 +75,5 @@ var Api = (function () {
 
   function resetTest() { localStorage.removeItem(STATE_KEY); }
 
-  return { call: call, mode: mode, onChange: onChange, resetTest: resetTest };
+  return { call: call, mode: mode, canGoLive: canGoLive, onChange: onChange, resetTest: resetTest };
 })();
