@@ -27,7 +27,14 @@ var Api = (function () {
 
   function call(action, params) {
     params = params || {};
+    var slipInfo = params.slipInfo;
+    delete params.slipInfo;
+    delete params.check; // only the host decides what the slip reader said
     if (mode === 'test') {
+      if (action === 'paid' && params.slip) {
+        // Mock slip reader (assets/app/slipcheck.js): reads demo slips, can't read real photos.
+        params.check = typeof SlipCheck !== 'undefined' ? SlipCheck.read(slipInfo) : { read: false, reason: 'unreadable' };
+      }
       var state = loadLocal();
       var out = CourtEngine.handle(state, action, params, Date.now());
       if (out.changed && !saveLocal(state)) return Promise.resolve({ ok: false, error: 'storage_full' });

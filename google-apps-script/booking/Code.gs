@@ -4,7 +4,8 @@
  *   • Bookings, credits and settings are stored in this Google Sheet (tabs: Bookings, Credits, Settings).
  *   • Confirmed bookings are added to the owner's Google Calendar, and updated on no-show / rain / cancel.
  *   • Payment slips are saved to a Google Drive folder, "CourtPilot slips".
- *   • The owner gets an e-mail when a player says they've paid.
+ *   • Slips are checked automatically (readSlip below): a correct slip confirms the booking at once.
+ *     Slips that fail the check go to the owner, who gets an e-mail.
  *
  * The booking rules are in Engine.gs: an exact copy of assets/app/engine.js from the website.
  *
@@ -17,9 +18,10 @@
  */
 
 var BOOKING_COLS = ['id', 'code', 'date', 'hour', 'court', 'name', 'phone', 'status', 'payment', 'deposit', 'slip',
-  'createdAt', 'updatedAt', 'holdUntil', 'paidAt', 'confirmedAt', 'calendarId', 'note'];
+  'createdAt', 'updatedAt', 'holdUntil', 'paidAt', 'confirmedAt', 'calendarId', 'note',
+  'check', 'slipRef', 'slipAmount', 'confirmedBy'];
 var CREDIT_COLS = ['id', 'at', 'phone', 'name', 'amount', 'reason', 'bookingId', 'note'];
-var NUMBER_FIELDS = { hour: 1, court: 1, deposit: 1, holdUntil: 1, amount: 1 };
+var NUMBER_FIELDS = { hour: 1, court: 1, deposit: 1, holdUntil: 1, amount: 1, slipAmount: 1 };
 var SETTING_NUMBERS = { courts: 1, price: 1, deposit: 1, holdMinutes: 1, daysAhead: 1 };
 var SLIP_FOLDER = 'CourtPilot slips';
 var MAX_SLIP_CHARS = 3000000; // about 2 MB of photo
@@ -40,12 +42,20 @@ function doPost(e) {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var state = loadState(ss);
     var action = String(req.action || '');
+    // What the slip says is decided here, never by the browser.
+    delete req.check;
+    delete req.slipInfo;
 
     // A slip photo is only accepted with "I've paid" for a booking that is waiting for payment.
     if (action === 'paid' && req.slip) {
       var b = CourtEngine.findBooking(state, String(req.id || ''));
       var okPhoto = /^data:image\/(jpeg|png|webp);base64,/.test(req.slip) && req.slip.length < MAX_SLIP_CHARS;
-      req.slip = b && (b.status === 'hold' || b.status === 'expired') && okPhoto ? saveSlip(req.slip, b) : '';
+      if (b && (b.status === 'hold' || b.status === 'expired') && okPhoto) {
+        req.check = readSlip(req.slip);
+        req.slip = saveSlip(req.slip, b);
+      } else {
+        req.slip = '';
+      }
     } else {
       delete req.slip;
     }
@@ -139,6 +149,27 @@ function saveState(ss, state) {
   writeRows(tab(ss, 'Credits'), CREDIT_COLS, state.credits);
 }
 
+// ---------- slip check ----------
+
+/**
+ * Reads a payment slip with a slip-verification service and returns, in this shape:
+ *   { read: true, transRef: 'bank reference', amount: 100, receiver: 'receiver account or PromptPay (may be masked)', paidAt: epoch ms }
+ *   { read: false, reason: 'unreadable' | 'not_connected' | 'service_error' }
+ * The engine (Engine.gs, judgeSlip) then checks the receiver, the amount and that the slip wasn't used before.
+ *
+ * NOT CONNECTED YET: this prototype has no slip-service account, so every slip goes to the owner to check by hand.
+ * To connect one (for example EasySlip or SlipOK):
+ *   1. Get an API key and save it in Project Settings → Script properties as SLIP_API_KEY.
+ *   2. Replace the body below with a UrlFetchApp.fetch call to the service, sending the image
+ *      (the base64 part of dataUrl), and map its answer to the shape above.
+ *      Map "slip not found / not a real transfer" to { read: false, reason: 'unreadable' }.
+ */
+function readSlip(dataUrl) {
+  var key = PropertiesService.getScriptProperties().getProperty('SLIP_API_KEY');
+  if (!key) return { read: false, reason: 'not_connected' };
+  return { read: false, reason: 'not_connected' }; // ← call the slip service here
+}
+
 // ---------- calendar, e-mail, slips ----------
 
 function runEffects(state, effects) {
@@ -190,9 +221,16 @@ function notifyOwner(state, b) {
   var to = ownerEmail(state.extra);
   if (!to || to === 'off') return;
   var time = (b.hour < 10 ? '0' : '') + b.hour + ':00';
+  var why = {
+    no_slip: 'no slip was attached', unreadable: 'the slip could not be read', not_connected: 'automatic slip checking is not connected',
+    no_promptpay: 'your PromptPay number is not set', wrong_receiver: 'the money went to a different account',
+    wrong_amount: 'the slip shows ฿' + b.slipAmount + ', not ฿' + b.deposit, duplicate: 'this slip was already used for another booking',
+    old_slip: 'the slip is older than the booking', service_error: 'the slip service did not answer',
+  }[b.check] || b.check;
   MailApp.sendEmail(to,
     'CourtPilot: check a ฿' + b.deposit + ' payment from ' + b.name,
     b.name + ' (' + b.phone + ') says they paid the ฿' + b.deposit + ' deposit for Court ' + b.court + ', ' + b.date + ' ' + time + '.\n' +
+    'It was not confirmed automatically because ' + why + '.\n' +
     'Booking code: ' + b.code + (b.slip ? '\nSlip: ' + b.slip : '') + '\n\n' +
     'Check your bank app, then open the owner dashboard and tap "Received" or "Not received".\n\nCourtPilot');
 }

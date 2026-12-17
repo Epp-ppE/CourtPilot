@@ -58,6 +58,7 @@ const context = vm.createContext({
     getFoldersByName: () => ({ hasNext: () => false }),
     createFolder: () => ({ createFile: blob => { files.push(blob); return { getUrl: () => 'https://drive.google.com/file/d/f' + files.length }; } }),
   },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) },
   Utilities: { base64Decode: s => Buffer.from(s, 'base64'), newBlob: (bytes, type, name) => ({ bytes, type, name }) },
 });
 const dir = path.join(__dirname, '../google-apps-script/booking');
@@ -105,15 +106,18 @@ step('player holds a court; it is stored with the phone as text', () => {
   assert.equal(post(Object.assign({ action: 'hold', court: 1, name: 'Mint', phone: '0899999999' }, SLOT)).error, 'taken');
 });
 
-step('"I\'ve paid" with a slip saves it to Drive and e-mails the owner', () => {
+step('"I\'ve paid" with a slip saves it to Drive and e-mails the owner (slip service not connected)', () => {
   const slip = 'data:image/jpeg;base64,' + Buffer.from('fake jpeg').toString('base64');
-  const r = post({ action: 'paid', id, slip });
+  // A browser can't fake a good check result: it is thrown away.
+  const r = post({ action: 'paid', id, slip, check: { read: true, transRef: 'X', amount: 100, receiver: '0812345678' } });
   assert.equal(r.booking.status, 'pending');
+  assert.equal(r.booking.check, 'not_connected');
   assert.equal(files.length, 1);
   assert.match(files[0].name, /^slip-.*\.jpeg$/);
   assert.equal(mails.length, 1);
   assert.equal(mails[0].to, 'owner@example.com');
   assert.match(mails[0].body, /drive\.google\.com/);
+  assert.match(mails[0].body, /not confirmed automatically because automatic slip checking is not connected/);
 });
 
 step('a slip on any other action is ignored', () => {
@@ -154,11 +158,31 @@ step('owner cancels it without credit → event deleted', () => {
   assert.equal(post({ action: 'credit', phone: '0812345678' }).credit, 0);
 });
 
+step('with a slip service connected, a good slip confirms at once: calendar, no e-mail', () => {
+  context.readSlip = () => ({ read: true, transRef: 'BANKREF123', amount: 100, receiver: 'xxx-xxx-5678', paidAt: Date.now() });
+  const h = post(Object.assign({ action: 'hold', court: 2, name: 'Mint', phone: '0899999999' }, SLOT));
+  const before = Object.keys(events).length, mailsBefore = mails.length;
+  const r = post({ action: 'paid', id: h.booking.id, slip: 'data:image/png;base64,' + Buffer.from('x').toString('base64') });
+  assert.equal(r.booking.status, 'confirmed');
+  assert.equal(r.booking.check, 'ok');
+  assert.equal(Object.keys(events).length, before + 1);
+  assert.equal(mails.length, mailsBefore);
+  const row = sheets.Bookings.data.find(x => x[0] === h.booking.id);
+  assert.equal(row[19], 'BANKREF123');   // slipRef column
+  assert.equal(row[21], 'auto');         // confirmedBy column
+  // the same slip again is refused
+  post({ action: 'ownerCancel', id: h.booking.id, pin: '2468' });
+  const h2 = post(Object.assign({ action: 'hold', court: 2, name: 'Mint', phone: '0899999999' }, SLOT));
+  const r2 = post({ action: 'paid', id: h2.booking.id, slip: 'data:image/png;base64,' + Buffer.from('x').toString('base64') });
+  assert.equal(r2.booking.check, 'duplicate');
+  assert.equal(r2.booking.status, 'pending');
+});
+
 step('settings survive a reload from the sheet', () => {
   const owner = post({ action: 'owner', pin: '2468' });
   assert.equal(owner.settings.promptpay, '0812345678');
   assert.equal(owner.settings.hours.length, 7);
-  assert.equal(owner.bookings.length, 2);
+  assert.equal(owner.bookings.length, 4);
 });
 
 step('bad JSON is answered, not crashed', () => {

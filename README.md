@@ -6,8 +6,10 @@ A booking system for owners of small pickleball and badminton courts in Bangkok
 There are two parts:
 
 - **The booking app (`app/`): the MVP, which really works.** Players book a court and pay a ฿100 deposit
-  with a real PromptPay QR that pays the owner directly. The owner checks payments, and turns a no-show or a
-  rained-out booking into credit for the player's next booking. Confirmed bookings go into the owner's Google Calendar.
+  with a real PromptPay QR that pays the owner directly, then upload the slip. The slip is checked automatically
+  and a correct one confirms the booking at once. The owner only handles slips that fail the check, and turns a
+  no-show or a rained-out booking into credit for the player's next booking. Confirmed bookings go into the owner's
+  Google Calendar. **The slip reader is mocked for now** (see "Automatic slip check").
 - **The website:** a landing page, a clickable chat mock-up (`/demo`) and the owner sign-up form.
 
 ## The booking app
@@ -15,8 +17,8 @@ There are two parts:
 | Page | File | Who it's for |
 |---|---|---|
 | Start | `app/index.html` | Links to the three pages below |
-| Book a court | `app/book.html` | **Players.** This is the link the court puts in its LINE. Pick a day, time and court → name and phone → PromptPay QR for the deposit (held for 15 minutes) → "I've paid" with an optional slip photo → the page updates when the owner confirms. Credit from an earlier no-show or rain-out pays the deposit automatically. |
-| Owner dashboard | `app/owner.html` | **The owner**, after entering a PIN. Payments to check (with slips) → **Received** / **Not received**. A day-by-day grid of both courts: tap a booking to mark **No-show → credit**, **Rained out → credit**, cancel or undo; tap a free slot to block it for walk-ins. Credits tab with balances, history, manual changes and CSV downloads. Settings: courts, hours, price, deposit, PromptPay number, PIN. |
+| Book a court | `app/book.html` | **Players.** This is the link the court puts in its LINE. Pick a day, time and court → name and phone → PromptPay QR for the deposit (held for 15 minutes) → attach the slip → **Check my slip** → booked in seconds. If the slip fails the check, the player sees why and the owner checks it. Credit from an earlier no-show or rain-out pays the deposit automatically. |
+| Owner dashboard | `app/owner.html` | **The owner**, after entering a PIN. Only payments whose slip failed the automatic check, with the slip and the reason → **Received** / **Not received**. A day-by-day grid of both courts: tap a booking to mark **No-show → credit**, **Rained out → credit**, cancel or undo; tap a free slot to block it for walk-ins. Credits tab with balances, history, manual changes and CSV downloads. Settings: courts, hours, price, deposit, PromptPay number, PIN. |
 | Both side by side | `app/both.html` | **Presenting.** The player's phone and the owner dashboard next to each other, sharing the same data. |
 
 ### Two modes
@@ -27,16 +29,36 @@ There are two parts:
 | Where data is kept | This browser only (`localStorage`) | The owner's Google Sheet |
 | Google Calendar | No | Confirmed bookings are added, updated and removed |
 | Slip photos | Kept in the browser | Saved to the owner's Google Drive |
-| E-mail to owner when a player says they paid | No | Yes |
+| Slip check | Mock: demo slips | Mock until a slip service is connected (`readSlip`), so the owner checks |
+| E-mail to owner when a slip fails the check | No | Yes |
 | Owner PIN | `1234` until changed | `1234` until changed: **change it first** |
 
 Test mode shows a yellow banner on every page. It is good for trying the flow and presenting, but a player's
 phone and the owner's phone don't share data, so use live mode for real bookings.
 
+### Automatic slip check
+
+Most small Thai shops check slips by hand. CourtPilot checks them automatically:
+
+1. The player uploads the slip.
+2. A **slip reader** reads it and asks the bank about the transfer. It returns the transfer reference, the amount, the receiver and the time. In Thailand, services like EasySlip and SlipOK do this for a small fee per slip.
+3. The **booking engine** (`judgeSlip` in `assets/app/engine.js`) accepts the slip only if:
+   - it was paid to the owner's PromptPay (the last 4 digits match);
+   - the amount covers the deposit;
+   - the same transfer wasn't used for another booking;
+   - it isn't from before the booking.
+4. If it passes, the booking is confirmed and goes into Google Calendar with no owner step. If not, it goes to the owner's "Check these payments" list with the reason, and the owner gets an e-mail.
+
+**What is mocked:** only step 2.
+- **Test mode:** the player page has demo-slip buttons, **Correct slip**, **Wrong amount** and **Reuse my last slip**, to show each case. The owner must first enter a PromptPay number in Settings.
+- **Real photos:** the mock can't read them, so they go to the owner to check by hand.
+- **Live mode:** `readSlip` in `google-apps-script/booking/Code.gs` returns "not connected", so every slip goes to the owner. To make it real, get an API key from a slip service and fill in that one function; the comments there say how.
+
+The browser can never mark its own slip as good: in live mode the result comes only from the server.
+
 ### What the app does not do
 
-- **It doesn't check payments automatically.** The owner looks at their bank app and taps **Received**.
-  (Automatic slip checking needs a paid slip-verification service.)
+- **The slip reader is a mock** (see above). Until a real one is connected, slips in live mode are checked by the owner.
 - **Players have no accounts.** Their phone number is their identity, and credit is linked to it.
 - **One court business per setup.** Each owner gets their own copy of the Google Sheet and script.
 - **One-hour bookings.** A player who wants 2 hours books twice.
@@ -135,6 +157,7 @@ app/both.html                        both sides next to each other
 assets/app/engine.js                 booking rules (slots, holds, payments, credits, PIN)
 assets/app/api.js                    test mode (browser) or live mode (Apps Script)
 assets/app/promptpay.js              PromptPay QR text (Thai QR standard)
+assets/app/slipcheck.js              mock slip reader and demo slips (test mode)
 assets/app/strings.js                app text, English and Thai
 assets/app/common.js                 shared helpers for the app pages
 assets/vendor/qrcode.js              QR code drawing (qrcode-generator, MIT licence)

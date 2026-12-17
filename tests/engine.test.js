@@ -194,6 +194,48 @@ test('manual credit cannot go below zero', () => {
   assert.equal(call(s, 'adjust', Object.assign({ phone: '0812345678', name: 'Ploy', amount: 200 }, PIN)).response.credit, 200);
 });
 
+test('slip check: a correct slip confirms at once, wrong ones go to the owner', () => {
+  const s = fresh();
+  call(s, 'settings', Object.assign({ settings: { promptpay: '0812345678' } }, PIN));
+  const slip = 'data:image/png;base64,xx';
+  const good = (extra) => Object.assign({ read: true, transRef: 'REF1', amount: 100, receiver: 'xxx-xxx-5678', paidAt: MON_1005 + MIN }, extra);
+  const pay = (court, check, slipImg) => {
+    const b = hold(s, { court, hour: 15 + court }).response.booking;
+    return call(s, 'paid', { id: b.id, slip: slipImg === undefined ? slip : slipImg, check }, MON_1005 + 2 * MIN);
+  };
+
+  const ok = pay(1, good());
+  assert.equal(ok.response.booking.status, 'confirmed');
+  assert.equal(ok.response.booking.check, 'ok');
+  assert.deepEqual(ok.effects.map(e => e.type), ['calendar'], 'no e-mail to the owner when it checks out');
+  assert.equal(E.findBooking(s, ok.response.booking.id).confirmedBy, 'auto');
+
+  const cases = [
+    [good({ transRef: 'REF1' }), 'duplicate'],
+    [good({ transRef: 'R2', amount: 50 }), 'wrong_amount'],
+    [good({ transRef: 'R3', receiver: 'xxx-xxx-9999' }), 'wrong_receiver'],
+    [good({ transRef: 'R4', paidAt: MON_1005 - 60 * MIN }), 'old_slip'],
+    [{ read: false, reason: 'unreadable' }, 'unreadable'],
+    [undefined, 'unreadable'],
+  ];
+  for (const [check, why] of cases) {
+    const r = pay(2, check);
+    assert.equal(r.response.booking.status, 'pending', why);
+    assert.equal(r.response.booking.check, why);
+    assert.deepEqual(r.effects.map(e => e.type), ['notify'], why);
+    call(s, 'reject', Object.assign({ id: r.response.booking.id }, PIN)); // free the court for the next case
+  }
+  const noSlip = pay(2, good({ transRef: 'R5' }), '');
+  assert.equal(noSlip.response.booking.check, 'no_slip');
+});
+
+test('slip check needs the owner\'s PromptPay number', () => {
+  const s = fresh();
+  const b = hold(s).response.booking;
+  const r = call(s, 'paid', { id: b.id, slip: 'x', check: { read: true, transRef: 'A', amount: 100, receiver: '5678' } });
+  assert.equal(r.response.booking.check, 'no_promptpay');
+});
+
 test('Apps Script copy of the engine is identical', () => {
   const a = fs.readFileSync(path.join(__dirname, '../assets/app/engine.js'), 'utf8');
   const b = fs.readFileSync(path.join(__dirname, '../google-apps-script/booking/Engine.gs'), 'utf8');

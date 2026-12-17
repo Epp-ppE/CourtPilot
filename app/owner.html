@@ -156,12 +156,17 @@
             slipThumb(b) +
             '<div class="min-w-0 flex-1 text-sm"><p class="font-semibold">' + esc(b.name) + ' · ' + money(b.deposit) + '</p>' +
             '<p class="text-slate-600">' + esc(UI.slot(b.date, b.hour, data.today)) + ' · ' + esc(t('court.n', { n: b.court })) + ' · <span class="font-mono">' + esc(b.code) + '</span></p>' +
-            '<p class="text-slate-500">' + esc(UI.phone(b.phone)) + '</p></div>' +
+            '<p class="text-slate-500">' + esc(UI.phone(b.phone)) + '</p>' +
+            (b.check && b.check !== 'ok' ? '<p class="mt-1 font-medium text-orange-800">' + esc(t('o.why', { reason: checkText(b) })) + '</p>' : '') + '</div>' +
             '<div class="flex gap-2"><button data-do="confirm" data-id="' + b.id + '" class="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">' + esc(t('o.received')) + '</button>' +
             '<button data-do="reject" data-id="' + b.id + '" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50">' + esc(t('o.notReceived')) + '</button></div></div>';
         });
         html += '</div>';
-      } else html += '<p class="text-sm text-slate-600">' + esc(t('o.allChecked')) + '</p>';
+      } else {
+        var auto = data.bookings.filter(function (b) { return b.confirmedBy === 'auto' && b.date >= data.today; }).length;
+        html += '<p class="text-sm text-slate-600">' + esc(t('o.allChecked')) + (auto ? ' · ' + esc(t('o.autoCount', { n: auto })) : '') + '</p>' +
+          '<p class="mt-1 text-xs text-slate-500">' + esc(t('o.autoNote')) + '</p>';
+      }
       html += '</div>';
 
       // day chips: last 3 days (to mark no-shows) through the last bookable day
@@ -205,7 +210,7 @@
             here.forEach(function (b) {
               html += '<button data-open="' + b.id + '" class="mb-1 w-full rounded-lg border px-2 py-1.5 text-left hover:shadow ' + cellStyle(b.status) + '">' +
                 '<span class="block truncate font-medium">' + esc(b.name) + '</span>' +
-                '<span class="block text-xs opacity-80">' + esc(t('st.' + b.status)) + (b.payment === 'credit' ? ' · ' + esc(t('o.tabCredits')) : '') + '</span></button>';
+                '<span class="block text-xs opacity-80">' + esc(t('st.' + b.status)) + (b.payment === 'credit' ? ' · ' + esc(t('o.byCredit')) : b.confirmedBy === 'auto' ? ' · ✓ auto' : '') + '</span></button>';
             });
             html += '</td>';
           }
@@ -215,6 +220,7 @@
       }
       $('tab-bookings').innerHTML = html;
     }
+    function checkText(b) { return t('chk.' + b.check, { amount: b.slipAmount, deposit: b.deposit }); }
     function cellStyle(st) {
       return {
         hold: 'border-amber-300 bg-amber-50 text-amber-900', pending: 'border-orange-300 bg-orange-50 text-orange-900',
@@ -253,7 +259,10 @@
             '<dt class="text-slate-500">' + esc(t('b.code')) + '</dt><dd class="font-mono">' + esc(b.code) + '</dd>' +
             '<dt class="text-slate-500">' + esc(t('o.amount')) + '</dt><dd>' + esc(t('o.paidBy.' + (b.payment || 'promptpay'))) + ' · ' + money(b.deposit) + '</dd>' +
             '</dl>';
-          if (b.calendarId) html += '<p class="mt-2 text-xs text-emerald-700">' + esc(t('o.inCalendar')) + '</p>';
+          var by = { auto: 'o.autoChecked', owner: 'o.byOwner', credit: 'o.byCredit' }[b.confirmedBy];
+          if (by && b.status !== 'pending') html += '<p class="mt-2 text-xs text-emerald-700">✓ ' + esc(t(by)) + (b.confirmedBy === 'auto' && b.slipRef ? ' · Ref ' + esc(b.slipRef) : '') + '</p>';
+          if (b.check && b.check !== 'ok' && (b.status === 'pending' || b.status === 'hold')) html += '<p class="mt-2 text-sm font-medium text-orange-800">' + esc(t('o.why', { reason: checkText(b) })) + '</p>';
+          if (b.calendarId) html += '<p class="mt-1 text-xs text-emerald-700">' + esc(t('o.inCalendar')) + '</p>';
           if (b.status === 'pending' || b.status === 'hold') html += '<div class="mt-3">' + slipThumb(b, true) + '</div>';
         }
         html += '<div class="mt-4 grid grid-cols-2 gap-2">';
@@ -328,9 +337,9 @@
     function exportCsv(kind) {
       var rows;
       if (kind === 'bookings') {
-        rows = [['Code', 'Date', 'Time', 'Court', 'Name', 'Phone', 'Status', 'Deposit paid by', 'Deposit (THB)', 'Booked at', 'Player said paid', 'Confirmed at']];
+        rows = [['Code', 'Date', 'Time', 'Court', 'Name', 'Phone', 'Status', 'Deposit paid by', 'Deposit (THB)', 'Booked at', 'Player said paid', 'Confirmed at', 'Confirmed by', 'Slip check', 'Slip ref', 'Slip amount (THB)']];
         data.bookings.slice().sort(function (a, b) { return (a.date + pad2(a.hour)).localeCompare(b.date + pad2(b.hour)); }).forEach(function (b) {
-          rows.push([b.code, b.date, UI.hourRange(b.hour), b.court, b.name, b.phone, b.status, b.payment, b.deposit, b.createdAt, b.paidAt, b.confirmedAt]);
+          rows.push([b.code, b.date, UI.hourRange(b.hour), b.court, b.name, b.phone, b.status, b.payment, b.deposit, b.createdAt, b.paidAt, b.confirmedAt, b.confirmedBy || '', b.check || '', b.slipRef || '', b.slipAmount || '']);
         });
       } else {
         rows = [['When', 'Name', 'Phone', 'Amount (THB)', 'Reason', 'Booking code', 'Note']];

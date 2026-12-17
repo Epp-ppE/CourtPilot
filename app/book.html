@@ -35,6 +35,7 @@
   <script src="../assets/app/common.js"></script>
   <script src="../assets/vendor/qrcode.js"></script>
   <script src="../assets/app/promptpay.js"></script>
+  <script src="../assets/app/slipcheck.js"></script>
   <script>
   (function () {
     var esc = UI.esc;
@@ -47,6 +48,8 @@
     var booking = null;                    // the booking shown in step 'booking'
     var credit = 0;
     var slipData = '';
+    var slipInfo = null;                   // what is "on" a demo slip (test mode only)
+    var LAST_SLIP_KEY = 'courtpilot_last_demo_slip';
     var busy = false;
     var timer = null;
 
@@ -250,25 +253,40 @@
                 '<button data-act="saveqr" class="mt-3 rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">' + esc(t('b.saveQr')) + '</button>'
               : '<p class="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-sm text-amber-800">' + esc(t('b.noPromptpay')) + '</p>') +
           '</div>' +
-          '<label class="mt-4 block rounded-xl border border-dashed border-slate-300 bg-white px-4 py-3 text-sm cursor-pointer">' +
-            '<span class="font-medium">' + esc(t('b.slip')) + '</span> <span class="text-slate-500">' + esc(t('b.slipHelp')) + '</span>' +
-            '<input id="slip" type="file" accept="image/*" class="mt-2 block w-full text-sm">' +
-            '<span id="slipOk" class="' + (slipData ? '' : 'hidden ') + 'mt-2 flex items-center gap-2 text-emerald-700">' +
-              '<img id="slipThumb" class="h-12 w-12 rounded object-cover" src="' + esc(slipData) + '" alt="">' + esc(t('b.slipAdded')) + '</span>' +
-          '</label>' +
-          '<button data-act="paid" class="mt-4 w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">' + esc(t('b.paid')) + '</button>' +
+          '<div class="mt-4 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-3 text-sm">' +
+            '<label class="block cursor-pointer"><span class="font-medium">' + esc(t('b.slip')) + '</span> <span class="text-slate-500">' + esc(t('b.slipHelp')) + '</span>' +
+            '<input id="slip" type="file" accept="image/*" class="mt-2 block w-full text-sm"></label>' +
+            (Api.mode === 'test' && !PromptPay.isValidId(s.promptpay)
+              ? '<p class="mt-3 rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-800">' + esc(t('b.demoNeedPp')) + '</p>'
+              : Api.mode === 'test'
+              ? '<div class="mt-3 rounded-lg bg-amber-50 border border-amber-200 p-2"><p class="text-xs text-amber-800">' + esc(t('b.demoSlips')) + '</p>' +
+                '<div class="mt-2 flex flex-wrap gap-2">' +
+                  '<button data-act="demoslip" data-kind="ok" class="rounded-md bg-white border border-amber-300 px-2 py-1 text-xs hover:bg-amber-100">✓ ' + esc(t('b.demoOk')) + '</button>' +
+                  '<button data-act="demoslip" data-kind="short" class="rounded-md bg-white border border-amber-300 px-2 py-1 text-xs hover:bg-amber-100">' + esc(t('b.demoShort', { n: Math.max(1, Math.floor(b.deposit / 2)) })) + '</button>' +
+                  (localStorage.getItem(LAST_SLIP_KEY) ? '<button data-act="demoslip" data-kind="reuse" class="rounded-md bg-white border border-amber-300 px-2 py-1 text-xs hover:bg-amber-100">' + esc(t('b.demoReuse')) + '</button>' : '') +
+                '</div></div>'
+              : '') +
+            '<span id="slipOk" class="' + (slipData ? '' : 'hidden ') + 'mt-3 flex items-center gap-2 text-emerald-700">' +
+              '<img id="slipThumb" class="h-16 w-12 rounded border object-cover" src="' + esc(slipData) + '" alt="">' + esc(t('b.slipAdded')) + '</span>' +
+          '</div>' +
+          '<button id="checkSlip" data-act="paid" data-with-slip="1"' + (slipData ? '' : ' disabled') + ' class="mt-4 w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400">' + esc(t('b.checkSlip')) + '</button>' +
+          '<button data-act="paid" class="mt-2 w-full rounded-xl py-1.5 text-sm text-slate-500 hover:underline">' + esc(t('b.noSlipLink')) + '</button>' +
           '<button data-act="cancel" class="mt-2 w-full rounded-xl py-2 text-sm text-slate-500 hover:underline">' + esc(t('b.cancel')) + '</button>' +
           '<div class="mt-4">' + head + '</div>';
       } else if (b.status === 'pending') {
         html = '<div class="text-center"><div class="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-orange-200 border-t-orange-500"></div>' +
           '<h1 class="mt-3 text-xl font-bold">' + esc(t('b.pendingTitle')) + '</h1>' +
           '<p class="mt-1 text-sm text-slate-600">' + esc(t('b.pendingSub')) + '</p></div>' +
+          (b.check && b.check !== 'ok'
+            ? '<p class="mt-4 rounded-lg bg-orange-50 border border-orange-200 px-3 py-2 text-sm text-orange-800">' + esc(t('b.pendingWhy', { reason: checkText(b) })) + '</p>'
+            : '') +
           '<div class="mt-4">' + head + '</div>' + copyLink();
       } else if (b.status === 'confirmed') {
         html = '<div class="text-center"><div class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-2xl text-white">✓</div>' +
           '<h1 class="mt-3 text-2xl font-bold">' + esc(t('b.confirmedTitle')) + '</h1>' +
           '<p class="mt-1 text-slate-600">' + esc(t('b.confirmedSub', { n: Math.max(0, b.price - b.deposit) })) + '</p>' +
-          (b.payment === 'credit' ? '<p class="mt-1 text-sm text-emerald-700">' + esc(t('b.confirmedCredit')) + '</p>' : '') + '</div>' +
+          (b.payment === 'credit' ? '<p class="mt-1 text-sm text-emerald-700">' + esc(t('b.confirmedCredit')) + '</p>' : '') +
+          (b.check === 'ok' ? '<p class="mt-1 text-sm text-emerald-700">' + esc(t('b.autoOk')) + '</p>' : '') + '</div>' +
           '<div class="mt-4">' + head + '</div>' +
           '<button data-act="ics" class="mt-3 w-full rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-medium hover:bg-slate-50">📅 ' + esc(t('b.addCal')) + '</button>' +
           copyLink() + again();
@@ -296,11 +314,32 @@
           var f = e.target.files[0];
           if (!f) return;
           UI.shrinkImage(f, 1000, 0.7).then(function (d) {
-            slipData = d;
-            $('slipThumb').src = d; $('slipOk').classList.remove('hidden');
+            slipData = d; slipInfo = null; // a real photo: the mock reader can't read it
+            showSlip();
           }).catch(function () { slipData = ''; });
         });
       }
+    }
+
+    function showSlip() {
+      $('slipThumb').src = slipData; $('slipOk').classList.remove('hidden');
+      $('checkSlip').disabled = !slipData;
+    }
+    function checkText(b) {
+      return t('chk.' + b.check, { amount: b.slipAmount, deposit: b.deposit });
+    }
+    // Test mode: make a demo slip. 'ok' = right account and amount, 'short' = half the amount,
+    // 'reuse' = the same slip as last time (same transfer reference).
+    function demoSlip(kind) {
+      var s = info.settings;
+      var opts = { amount: booking.deposit, receiver: s.promptpay, receiverName: s.courtName, sender: booking.name };
+      if (kind === 'short') opts.amount = Math.max(1, Math.floor(booking.deposit / 2));
+      if (kind === 'reuse') {
+        try { var last = JSON.parse(localStorage.getItem(LAST_SLIP_KEY)); opts.transRef = last.transRef; opts.amount = last.amount; } catch (e) { /* new slip */ }
+      }
+      var slip = SlipCheck.makeDemoSlip(opts);
+      slipData = slip.image; slipInfo = slip.info;
+      showSlip();
     }
 
     function tick() {
@@ -368,13 +407,28 @@
         loadInfo().then(function () { render(); renderMine(); window.scrollTo(0, 0); });
       }
       else if (act === 'open') { openBooking(el.dataset.id).then(function () { window.scrollTo(0, 0); }); }
+      else if (act === 'demoslip') { demoSlip(el.dataset.kind); }
       else if (act === 'paid') {
         if (busy) return;
+        var withSlip = el.dataset.withSlip === '1';
+        if (withSlip && !slipData) return;
         busy = true; el.disabled = true;
-        Api.call('paid', { id: booking.id, slip: slipData }).then(function (res) {
+        var params = { id: booking.id, slip: withSlip ? slipData : '' };
+        if (withSlip && slipInfo) params.slipInfo = slipInfo;
+        if (withSlip) {
+          clearInterval(timer);
+          $('view').innerHTML = '<div class="py-16 text-center"><div class="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-emerald-200 border-t-emerald-600"></div>' +
+            '<p class="mt-3 font-semibold">' + esc(t('b.checking')) + '</p></div>';
+        }
+        var sentInfo = slipInfo;
+        // In test mode the check is instant; wait a moment so it looks like the real thing.
+        var wait = new Promise(function (r) { setTimeout(r, withSlip && Api.mode === 'test' ? 1200 : 0); });
+        Promise.all([Api.call('paid', params), wait]).then(function (all) {
+          var res = all[0];
           busy = false;
-          if (!res.ok) { el.disabled = false; return showError(res); }
-          booking = res.booking; slipData = ''; render(); renderMine();
+          if (!res.ok) { render(); return showError(res); }
+          if (sentInfo && res.booking.check === 'ok') localStorage.setItem(LAST_SLIP_KEY, JSON.stringify(sentInfo));
+          booking = res.booking; slipData = ''; slipInfo = null; render(); renderMine(); window.scrollTo(0, 0);
         });
       }
       else if (act === 'cancel') {

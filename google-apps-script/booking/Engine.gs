@@ -116,6 +116,29 @@ var CourtEngine = (function () {
     return changed;
   }
 
+  // Decides whether a slip proves the deposit was paid. Returns 'ok' or the reason it doesn't.
+  //   check = { read: true, transRef, amount, receiver, paidAt (epoch ms) }   from the slip reader
+  //         = { read: false, reason }                                         if it couldn't read the slip
+  var SLIP_GRACE_MS = 10 * 60 * 1000; // a slip may be up to 10 minutes older than the booking (clock differences)
+  function judgeSlip(state, b, chk) {
+    if (!b.slip) return 'no_slip';
+    if (!chk || !chk.read) return (chk && chk.reason) || 'unreadable';
+    var mine = String(state.settings.promptpay || '').replace(/\D/g, '');
+    if (!mine) return 'no_promptpay';
+    var to = String(chk.receiver || '').replace(/\D/g, '');
+    // Bank slips show only part of the receiver's number, so compare the last 4 digits.
+    if (to.length < 4 || to.slice(-4) !== mine.slice(-4)) return 'wrong_receiver';
+    if (!(Number(chk.amount) >= Number(b.deposit))) return 'wrong_amount';
+    if (!chk.transRef) return 'unreadable';
+    for (var i = 0; i < state.bookings.length; i++) {
+      var o = state.bookings[i];
+      if (o.id !== b.id && o.slipRef === String(chk.transRef) && o.status !== 'rejected') return 'duplicate';
+    }
+    var created = Date.parse(b.createdAt);
+    if (Number(chk.paidAt) && created && Number(chk.paidAt) < created - SLIP_GRACE_MS) return 'old_slip';
+    return 'ok';
+  }
+
   function publicSettings(s) {
     return {
       courtName: s.courtName, courts: s.courts, price: s.price, deposit: s.deposit,
@@ -129,6 +152,7 @@ var CourtEngine = (function () {
       id: b.id, code: b.code, date: b.date, hour: Number(b.hour), court: Number(b.court), name: b.name,
       phone: maskPhone(b.phone), status: b.status, payment: b.payment, deposit: Number(b.deposit),
       price: Number(state.settings.price), holdUntil: Number(b.holdUntil) || 0, hasSlip: !!b.slip,
+      check: b.check || '', slipAmount: Number(b.slipAmount) || 0,
     };
   }
 
@@ -232,10 +256,11 @@ var CourtEngine = (function () {
           id: randomId(12), code: newCode(), date: date, hour: hour, court: court, name: name, phone: phone,
           status: 'hold', payment: 'promptpay', deposit: deposit, slip: '', createdAt: iso, updatedAt: iso,
           holdUntil: nowMs + (toInt(s.holdMinutes) || 15) * 60000, paidAt: '', confirmedAt: '', calendarId: '', note: '',
+          check: '', slipRef: '', slipAmount: 0, confirmedBy: '',
         };
         // Credit from an earlier no-show or rain-out pays the deposit, so no transfer is needed.
         if (deposit === 0 || balanceOf(state, phone) >= deposit) {
-          b.status = 'confirmed'; b.confirmedAt = iso; b.holdUntil = 0;
+          b.status = 'confirmed'; b.confirmedAt = iso; b.holdUntil = 0; b.confirmedBy = 'credit';
           b.payment = deposit === 0 ? 'none' : 'credit';
           if (deposit > 0) addCredit(state, b, -deposit, 'used', nowMs);
           effects.push({ type: 'calendar', id: b.id });
@@ -255,7 +280,18 @@ var CourtEngine = (function () {
         touch(b, 'pending');
         b.paidAt = iso; b.holdUntil = 0;
         if (p.slip) b.slip = String(p.slip);
-        effects.push({ type: 'notify', id: b.id });
+        // p.check is the slip reader's result, added by the host (api.js or Code.gs), never by the player.
+        var chk = p.check || null;
+        b.slipRef = chk && chk.read ? String(chk.transRef || '') : '';
+        b.slipAmount = chk && chk.read ? Number(chk.amount) || 0 : 0;
+        b.check = judgeSlip(state, b, chk);
+        if (b.check === 'ok') {
+          // Slip checks out: confirmed straight away, no owner step.
+          touch(b, 'confirmed'); b.confirmedAt = iso; b.confirmedBy = 'auto';
+          effects.push({ type: 'calendar', id: b.id });
+        } else {
+          effects.push({ type: 'notify', id: b.id }); // the owner checks this one by hand
+        }
         return ok({ booking: playerView(state, b) }, true);
       }
 
@@ -305,7 +341,7 @@ var CourtEngine = (function () {
         b = ownerBooking();
         if (!b) return fail('not_found');
         if (b.status !== 'pending' && b.status !== 'hold') return fail('not_open');
-        touch(b, 'confirmed'); b.confirmedAt = iso; b.holdUntil = 0;
+        touch(b, 'confirmed'); b.confirmedAt = iso; b.holdUntil = 0; b.confirmedBy = 'owner';
         effects.push({ type: 'calendar', id: b.id });
         return ok({ booking: b }, true);
 
@@ -361,6 +397,7 @@ var CourtEngine = (function () {
             id: randomId(12), code: '', date: bd, hour: bh, court: c, name: cleanText(p.note, 40) || 'Blocked', phone: '',
             status: 'blocked', payment: '', deposit: 0, slip: '', createdAt: iso, updatedAt: iso,
             holdUntil: 0, paidAt: '', confirmedAt: '', calendarId: '', note: '',
+            check: '', slipRef: '', slipAmount: 0, confirmedBy: '',
           };
           state.bookings.push(x); made.push(x);
         }
