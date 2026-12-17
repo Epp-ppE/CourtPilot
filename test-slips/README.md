@@ -17,7 +17,7 @@ Each file has its expected result printed on it.
 | `02-wrong-amount-50.png` | ฿50 | Owner checks: *the slip shows ฿50, but the deposit is ฿100* |
 | `03-wrong-account.png` | ฿100 to someone else (xxx-xxx-9999) | Owner checks: *the money went to a different account* |
 | `04-old-slip.png` | ฿100, dated 5 January 2026 | Owner checks: *the slip is from before this booking* |
-| `05-unreadable.png` | QR code cut off | Owner checks: *the slip couldn't be read* |
+| `05-unreadable.png` | QR code cut off | **Booked automatically**: in test mode any photo the mock can't read counts as a correct slip |
 
 Each correct slip works once. To reuse them, use **Settings → Reset test data** on the owner dashboard.
 

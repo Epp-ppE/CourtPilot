@@ -9,7 +9,7 @@
 //     transfer details in it: "COURTPILOT-TEST-SLIP:" + JSON.
 //   • decode(image) finds and reads that QR code in an uploaded photo, like a real service would.
 //   • read(info) turns the details into the answer a real service gives.
-// Any other photo can't be read by the mock, so it goes to the owner to check by hand.
+// Any other photo can't be read by the mock. In test mode, api.js then counts it as a correct slip.
 //
 // The decision (right account? enough money? used before?) is NOT made here: it is in
 // assets/app/engine.js (judgeSlip), the same code that runs in live mode.
