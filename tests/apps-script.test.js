@@ -94,6 +94,9 @@ const info = post({ action: 'info' });
 const day = info.days.find(d => d.hours.some(h => h.free.length > 1)) || info.days.find(d => d.hours.length);
 const slot = day.hours.find(h => h.free.length > 1);
 const SLOT = { date: day.date, hour: slot.hour };
+// A second free slot, for the trial-setting step.
+const slot2 = day.hours.find(h => h.free.length > 1 && h.hour !== slot.hour);
+const SLOT_TRIAL = { date: day.date, hour: slot2.hour };
 
 let id;
 step('player holds a court; it is stored with the phone as text', () => {
@@ -107,6 +110,7 @@ step('player holds a court; it is stored with the phone as text', () => {
 });
 
 step('"I\'ve paid" with a slip saves it to Drive and e-mails the owner (slip service not connected)', () => {
+  context.ACCEPT_ANY_SLIP_PHOTO = false;
   const slip = 'data:image/jpeg;base64,' + Buffer.from('fake jpeg').toString('base64');
   // A browser can't fake a good check result: it is thrown away.
   const r = post({ action: 'paid', id, slip, check: { read: true, transRef: 'X', amount: 100, receiver: '0812345678' } });
@@ -158,6 +162,23 @@ step('owner cancels it without credit → event deleted', () => {
   assert.equal(post({ action: 'credit', phone: '0812345678' }).credit, 0);
 });
 
+step('trial setting on: any slip photo confirms at once, with no e-mail', () => {
+  context.ACCEPT_ANY_SLIP_PHOTO = true;
+  const h = post(Object.assign({ action: 'hold', court: 1, name: 'Fon', phone: '0877777777' }, SLOT_TRIAL));
+  assert.equal(h.ok, true);
+  const mailsBefore = mails.length;
+  const r = post({ action: 'paid', id: h.booking.id, slip: 'data:image/jpeg;base64,' + Buffer.from('photo').toString('base64') });
+  assert.equal(r.booking.status, 'confirmed');
+  assert.equal(r.booking.check, 'ok');
+  assert.equal(mails.length, mailsBefore);
+  // without a photo it still waits for the owner
+  const h2 = post(Object.assign({ action: 'hold', court: 2, name: 'Fon', phone: '0877777777' }, SLOT_TRIAL));
+  assert.equal(post({ action: 'paid', id: h2.booking.id, slip: '' }).booking.status, 'pending');
+  post({ action: 'ownerCancel', id: h.booking.id, pin: '2468' });
+  post({ action: 'reject', id: h2.booking.id, pin: '2468' });
+  context.ACCEPT_ANY_SLIP_PHOTO = false;
+});
+
 step('with a slip service connected, a good slip confirms at once: calendar, no e-mail', () => {
   context.readSlip = () => ({ read: true, transRef: 'BANKREF123', amount: 100, receiver: 'xxx-xxx-5678', paidAt: Date.now() });
   const h = post(Object.assign({ action: 'hold', court: 2, name: 'Mint', phone: '0899999999' }, SLOT));
@@ -182,7 +203,7 @@ step('settings survive a reload from the sheet', () => {
   const owner = post({ action: 'owner', pin: '2468' });
   assert.equal(owner.settings.promptpay, '0812345678');
   assert.equal(owner.settings.hours.length, 7);
-  assert.equal(owner.bookings.length, 4);
+  assert.equal(owner.bookings.length, 6); // 4 + the two from the trial-setting step
 });
 
 step('bad JSON is answered, not crashed', () => {

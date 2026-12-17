@@ -29,7 +29,7 @@ There are two parts:
 | Where data is kept | This browser only (`localStorage`) | The owner's Google Sheet |
 | Google Calendar | No | Confirmed bookings are added, updated and removed |
 | Slip photos | Kept in the browser | Saved to the owner's Google Drive |
-| Slip check | Mock: demo slips | Mock until a slip service is connected (`readSlip`), so the owner checks |
+| Slip check | Mock: demo slips; any other photo counts as correct | Trial setting on: any photo counts as correct. Off: the owner checks until a slip service is connected (`readSlip`) |
 | E-mail to owner when a slip fails the check | No | Yes |
 | Owner PIN | `1234` until changed | `1234` until changed: **change it first** |
 
@@ -57,7 +57,7 @@ Most small Thai shops check slips by hand. CourtPilot checks them automatically:
 - **Test mode:** the player page has demo-slip buttons, **Correct slip**, **Wrong amount** and **Reuse my last slip**, to show each case. The owner must first enter a PromptPay number in Settings.
 - **Uploading slips:** `test-slips/` has slip images for each case (correct, wrong amount, wrong account, old, unreadable). The mock reads the QR code on them, the same way a real service reads a bank slip. See `test-slips/README.md`.
 - **Real photos (test mode):** any photo the mock can't read, such as a real bank slip, counts as a correct slip, so the booking confirms in seconds as in the planned flow. Nothing is checked: confirm the money in your bank app. In live mode, slips the reader can't check still go to the owner.
-- **Live mode:** `readSlip` in `google-apps-script/booking/Code.gs` returns "not connected", so every slip goes to the owner. To make it real, get an API key from a slip service and fill in that one function; the comments there say how.
+- **Live mode:** `readSlip` in `google-apps-script/booking/Code.gs` returns "not connected". With the trial setting `ACCEPT_ANY_SLIP_PHOTO = true` (top of `Code.gs`, on by default), any slip photo then counts as correct, as in test mode; set it to `false` for a real court, and every slip goes to the owner. To make it real, get an API key from a slip service and fill in that one function; the comments there say how.
 
 The browser can never mark its own slip as good: in live mode the result comes only from the server.
 
