@@ -24,6 +24,11 @@ var CREDIT_COLS = ['id', 'at', 'phone', 'name', 'amount', 'reason', 'bookingId',
 var NUMBER_FIELDS = { hour: 1, court: 1, deposit: 1, holdUntil: 1, amount: 1, slipAmount: 1 };
 var SETTING_NUMBERS = { courts: 1, price: 1, deposit: 1, holdMinutes: 1, daysAhead: 1 };
 var SLIP_FOLDER = 'CourtPilot slips';
+
+// TRIAL SETTING. While no slip service is connected, true = any slip photo counts as a correct slip, so the
+// booking confirms in seconds as in the planned flow. Nothing is checked: confirm each deposit in your bank app.
+// Set it to false for a real court: then slips that can't be checked go to the owner, who gets an e-mail.
+var ACCEPT_ANY_SLIP_PHOTO = true;
 var MAX_SLIP_CHARS = 3000000; // about 2 MB of photo
 
 // ---------- web app ----------
@@ -52,6 +57,7 @@ function doPost(e) {
       var okPhoto = /^data:image\/(jpeg|png|webp);base64,/.test(req.slip) && req.slip.length < MAX_SLIP_CHARS;
       if (b && (b.status === 'hold' || b.status === 'expired') && okPhoto) {
         req.check = readSlip(req.slip);
+        if (!req.check.read && ACCEPT_ANY_SLIP_PHOTO) req.check = anyPhotoPasses(state, b);
         req.slip = saveSlip(req.slip, b);
       } else {
         req.slip = '';
@@ -168,6 +174,13 @@ function readSlip(dataUrl) {
   var key = PropertiesService.getScriptProperties().getProperty('SLIP_API_KEY');
   if (!key) return { read: false, reason: 'not_connected' };
   return { read: false, reason: 'not_connected' }; // ← call the slip service here
+}
+
+// Trial only (ACCEPT_ANY_SLIP_PHOTO): the answer a slip service would give for a correct slip for this booking.
+function anyPhotoPasses(state, b) {
+  var ref = 'PHOTO';
+  for (var i = 0; i < 16; i++) ref += '0123456789ABCDEF'.charAt(Math.floor(Math.random() * 16));
+  return { read: true, transRef: ref, amount: Number(b.deposit) || 0, receiver: String(state.settings.promptpay || ''), paidAt: Date.now() };
 }
 
 // ---------- calendar, e-mail, slips ----------
