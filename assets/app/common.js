@@ -55,7 +55,10 @@ var UI = (function () {
 
   function modeBanner() {
     if (Api.mode !== 'test') return '';
-    return '<div class="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center text-xs text-amber-800">' + esc(t('app.testMode')) + '</div>';
+    var text = Api.canGoLive
+      ? esc(t('app.testModeChosen')) + ' <a class="font-medium underline" href="?mode=live">' + esc(t('app.backToLive')) + '</a>'
+      : esc(t('app.testMode'));
+    return '<div class="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center text-xs text-amber-800">' + text + '</div>';
   }
 
   function download(filename, text, type) {

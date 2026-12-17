@@ -4,6 +4,8 @@ Object.assign(DICT.en, {
   'app.name': 'CourtPilot',
   'app.testMode': 'Test mode: bookings are saved in this browser only. Connect Google Sheets to go live (see the README).',
   'app.liveMode': 'Live',
+  'app.testModeChosen': 'Test mode: bookings are saved in this browser only, not in the court\'s sheet.',
+  'app.backToLive': 'Back to live mode',
   'app.backSite': '← CourtPilot website',
 
   // chooser
@@ -240,6 +242,8 @@ Object.assign(DICT.en, {
 Object.assign(DICT.th, {
   'app.testMode': 'โหมดทดลอง: การจองบันทึกไว้ในเบราว์เซอร์นี้เท่านั้น เชื่อมต่อ Google Sheets เพื่อใช้งานจริง (ดู README)',
   'app.liveMode': 'ใช้งานจริง',
+  'app.testModeChosen': 'โหมดทดลอง: การจองบันทึกไว้ในเบราว์เซอร์นี้เท่านั้น ไม่ได้บันทึกลงชีตของสนาม',
+  'app.backToLive': 'กลับไปใช้งานจริง',
   'app.backSite': '← เว็บไซต์ CourtPilot',
 
   'home.title': 'แอปจองสนาม CourtPilot',
