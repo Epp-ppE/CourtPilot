@@ -23,7 +23,7 @@ var CourtEngine = (function () {
       courts: 2,
       price: 400,
       deposit: 100,
-      promptpay: '',
+      promptpay: '0955501881', // default PromptPay number (the owner can change it in Settings)
       holdMinutes: 15,
       daysAhead: 7,
       hours: [[9, 22], [9, 18], [9, 18], [9, 18], [9, 18], [9, 22], [9, 22]],

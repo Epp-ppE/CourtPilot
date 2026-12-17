@@ -30,7 +30,11 @@ var Api = (function () {
   function loadLocal() {
     try {
       var s = JSON.parse(localStorage.getItem(STATE_KEY));
-      if (s && s.settings && s.bookings && s.credits) return s;
+      if (s && s.settings && s.bookings && s.credits) {
+        // Saved before there was a default PromptPay number: use the default.
+        if (!s.settings.promptpay) s.settings.promptpay = CourtEngine.emptyState().settings.promptpay;
+        return s;
+      }
     } catch (e) { /* fall through to a fresh state */ }
     return CourtEngine.emptyState();
   }
