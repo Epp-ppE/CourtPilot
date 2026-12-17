@@ -51,6 +51,7 @@ Most small Thai shops check slips by hand. CourtPilot checks them automatically:
 
 **What is mocked:** only step 2.
 - **Test mode:** the player page has demo-slip buttons, **Correct slip**, **Wrong amount** and **Reuse my last slip**, to show each case. The owner must first enter a PromptPay number in Settings.
+- **Uploading slips:** `test-slips/` has slip images for each case (correct, wrong amount, wrong account, old, unreadable). The mock reads the QR code on them, the same way a real service reads a bank slip. See `test-slips/README.md`.
 - **Real photos:** the mock can't read them, so they go to the owner to check by hand.
 - **Live mode:** `readSlip` in `google-apps-script/booking/Code.gs` returns "not connected", so every slip goes to the owner. To make it real, get an API key from a slip service and fill in that one function; the comments there say how.
 
@@ -157,7 +158,9 @@ app/both.html                        both sides next to each other
 assets/app/engine.js                 booking rules (slots, holds, payments, credits, PIN)
 assets/app/api.js                    test mode (browser) or live mode (Apps Script)
 assets/app/promptpay.js              PromptPay QR text (Thai QR standard)
-assets/app/slipcheck.js              mock slip reader and demo slips (test mode)
+assets/app/slipcheck.js              mock slip reader and test slips (test mode)
+assets/vendor/jsqr.js                QR code reading for the mock slip reader (jsQR, Apache 2.0)
+test-slips/                          slip images for testing each slip-check case
 assets/app/strings.js                app text, English and Thai
 assets/app/common.js                 shared helpers for the app pages
 assets/vendor/qrcode.js              QR code drawing (qrcode-generator, MIT licence)

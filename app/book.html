@@ -35,6 +35,7 @@
   <script src="../assets/app/common.js"></script>
   <script src="../assets/vendor/qrcode.js"></script>
   <script src="../assets/app/promptpay.js"></script>
+  <script src="../assets/vendor/jsqr.js"></script>
   <script src="../assets/app/slipcheck.js"></script>
   <script>
   (function () {
@@ -48,7 +49,8 @@
     var booking = null;                    // the booking shown in step 'booking'
     var credit = 0;
     var slipData = '';
-    var slipInfo = null;                   // what is "on" a demo slip (test mode only)
+    var slipInfo = null;                   // what is "on" a test slip (test mode only)
+    var slipReading = Promise.resolve();   // reading the QR code on an uploaded test slip
     var LAST_SLIP_KEY = 'courtpilot_last_demo_slip';
     var busy = false;
     var timer = null;
@@ -313,8 +315,13 @@
         $('slip').addEventListener('change', function (e) {
           var f = e.target.files[0];
           if (!f) return;
-          UI.shrinkImage(f, 1000, 0.7).then(function (d) {
-            slipData = d; slipInfo = null; // a real photo: the mock reader can't read it
+          slipInfo = null;
+          // Test mode: read the QR code on the photo, like a slip service would (assets/app/slipcheck.js).
+          var original = URL.createObjectURL(f);
+          slipReading = Api.mode === 'test' ? SlipCheck.decode(original).then(function (info) { slipInfo = info; }) : Promise.resolve();
+          slipReading.then(function () { URL.revokeObjectURL(original); });
+          UI.shrinkImage(f, 1000, 0.8).then(function (d) {
+            slipData = d;
             showSlip();
           }).catch(function () { slipData = ''; });
         });
@@ -338,6 +345,7 @@
         try { var last = JSON.parse(localStorage.getItem(LAST_SLIP_KEY)); opts.transRef = last.transRef; opts.amount = last.amount; } catch (e) { /* new slip */ }
       }
       var slip = SlipCheck.makeDemoSlip(opts);
+      slipReading = Promise.resolve();
       slipData = slip.image; slipInfo = slip.info;
       showSlip();
     }
@@ -414,16 +422,19 @@
         if (withSlip && !slipData) return;
         busy = true; el.disabled = true;
         var params = { id: booking.id, slip: withSlip ? slipData : '' };
-        if (withSlip && slipInfo) params.slipInfo = slipInfo;
         if (withSlip) {
           clearInterval(timer);
           $('view').innerHTML = '<div class="py-16 text-center"><div class="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-emerald-200 border-t-emerald-600"></div>' +
             '<p class="mt-3 font-semibold">' + esc(t('b.checking')) + '</p></div>';
         }
-        var sentInfo = slipInfo;
         // In test mode the check is instant; wait a moment so it looks like the real thing.
         var wait = new Promise(function (r) { setTimeout(r, withSlip && Api.mode === 'test' ? 1200 : 0); });
-        Promise.all([Api.call('paid', params), wait]).then(function (all) {
+        var sentInfo;
+        Promise.all([slipReading.then(function () {
+          sentInfo = withSlip ? slipInfo : null;
+          if (sentInfo) params.slipInfo = sentInfo;
+          return Api.call('paid', params);
+        }), wait]).then(function (all) {
           var res = all[0];
           busy = false;
           if (!res.ok) { render(); return showError(res); }
