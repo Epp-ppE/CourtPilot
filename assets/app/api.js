@@ -39,17 +39,31 @@ var Api = (function () {
     catch (e) { return false; } // storage full (large slip photos)
   }
 
+  // Test mode only: the answer a slip service would give for a correct slip for this booking.
+  function anyPhotoPasses(state, id) {
+    var deposit = 0;
+    for (var i = 0; i < state.bookings.length; i++) {
+      if (state.bookings[i].id === String(id || '')) deposit = Number(state.bookings[i].deposit) || 0;
+    }
+    var ref = 'PHOTO';
+    for (var j = 0; j < 16; j++) ref += '0123456789ABCDEF'.charAt(Math.floor(Math.random() * 16));
+    return { read: true, transRef: ref, amount: deposit, receiver: String(state.settings.promptpay || ''), paidAt: Date.now() };
+  }
+
   function call(action, params) {
     params = params || {};
     var slipInfo = params.slipInfo;
     delete params.slipInfo;
     delete params.check; // only the host decides what the slip reader said
     if (mode === 'test') {
-      if (action === 'paid' && params.slip) {
-        // Mock slip reader (assets/app/slipcheck.js): reads demo slips, can't read real photos.
-        params.check = typeof SlipCheck !== 'undefined' ? SlipCheck.read(slipInfo) : { read: false, reason: 'unreadable' };
-      }
       var state = loadLocal();
+      if (action === 'paid' && params.slip) {
+        // Mock slip reader (assets/app/slipcheck.js): reads the test slips and judges them as a real service would.
+        params.check = typeof SlipCheck !== 'undefined' ? SlipCheck.read(slipInfo) : { read: false, reason: 'unreadable' };
+        // Any other photo (a real bank slip) counts as a correct slip in test mode, so a player sees the
+        // planned flow: upload, then booked in seconds. Nothing is checked: confirm the money in your bank app.
+        if (!params.check.read) params.check = anyPhotoPasses(state, params.id);
+      }
       var out = CourtEngine.handle(state, action, params, Date.now());
       if (out.changed && !saveLocal(state)) return Promise.resolve({ ok: false, error: 'storage_full' });
       // Copy, so pages can't change the stored state by accident.
